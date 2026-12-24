@@ -7,6 +7,8 @@ import restaurantRouter from "./routes/restaurant.routes.ts";
 import menuRoutes from "./routes/menu.routes.ts";
 import cartRoutes from "./routes/cart.routes.ts";
 import userRoutes from "./routes/user.routes.ts";
+import { startOrderSimulator } from "./services/orderSimulator.ts";
+import orderRoutes from "./routes/order.routes.ts";
 dotenv.config();
 
 const app = express();
@@ -24,6 +26,7 @@ app.use("/api/restaurants", restaurantRouter);
 app.use("/api/restaurants", menuRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api", userRoutes);
+app.use("/api/orders", orderRoutes);
 // ---------------- ROOT ROUTE ----------------
 
 app.get("/", (req, res) => {
@@ -48,4 +51,5 @@ const PORT = process.env.PORT || 5000;
 
 app.listen(PORT, () => {
   console.log(`Twiggy Backend running on port ${PORT}`);
+  startOrderSimulator();
 });
