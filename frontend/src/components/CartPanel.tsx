@@ -1,37 +1,110 @@
 
-import { ShoppingCart } from "lucide-react";
+import { ShoppingBag, Trash2, RefreshCw } from "lucide-react";
+import { useCart } from "../context/CartContext";
 
-export default function CartPanel() {
+function CartPanel() {
+  const { items, loading, refreshCart, removeItem } = useCart();
+
+  const subtotal = items.reduce(
+    (total, item) =>
+      total + Number(item.dish.price) * item.quantity,
+    0
+  );
+
   return (
-    <aside className="hidden w-80 flex-col border-l bg-white p-5 xl:flex">
-      <div className="mb-6 flex items-center gap-2">
-        <ShoppingCart className="text-orange-500" />
-        <h2 className="text-lg font-semibold">Your Cart</h2>
-      </div>
-
-      <div className="flex flex-1 flex-col items-center justify-center text-center">
-        <ShoppingCart size={42} className="mb-3 text-slate-300" />
-
-        <p className="font-medium text-slate-700">Your cart is empty</p>
-
-        <p className="mt-1 text-sm text-slate-400">
-          Add delicious dishes through the AI assistant.
-        </p>
-      </div>
-
-      <div className="border-t pt-4">
-        <div className="mb-3 flex justify-between text-sm">
-          <span className="text-slate-500">Subtotal</span>
-          <span className="font-semibold">₹0</span>
+    <aside className="hidden w-80 shrink-0 flex-col border-l border-slate-200 bg-white lg:flex">
+      <div className="flex items-center justify-between border-b border-slate-200 p-5">
+        <div>
+          <h2 className="text-lg font-bold text-slate-800">Your Cart</h2>
+          <p className="text-sm text-slate-500">
+            {items.length} different items
+          </p>
         </div>
 
         <button
-          disabled
-          className="w-full rounded-xl bg-slate-200 p-3 font-semibold text-slate-400"
+          onClick={() => refreshCart()}
+          disabled={loading}
+          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+          title="Refresh cart"
         >
-          Preview Order
+          <RefreshCw size={18} />
         </button>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4">
+        {loading ? (
+          <p className="py-10 text-center text-sm text-slate-500">
+            Loading cart...
+          </p>
+        ) : items.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <ShoppingBag size={42} className="mb-3 text-slate-300" />
+            <h3 className="font-semibold text-slate-700">
+              Your cart is empty
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Ask Genie to find something delicious!
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {items.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-slate-200 p-3"
+              >
+                <div className="flex justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-slate-800">
+                      {item.dish.name}
+                    </h3>
+
+                    <p className="mt-1 text-xs text-slate-500">
+                      {item.dish.restaurant?.name ?? "Restaurant"}
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => removeItem(item.id)}
+                    className="h-fit rounded-lg p-2 text-red-500 hover:bg-red-50"
+                    title="Remove item"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+
+                <div className="mt-3 flex justify-between text-sm">
+                  <span className="text-slate-500">
+                    ₹{Number(item.dish.price).toFixed(2)} × {item.quantity}
+                  </span>
+
+                  <span className="font-semibold text-slate-800">
+                    ₹
+                    {(
+                      Number(item.dish.price) * item.quantity
+                    ).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="border-t border-slate-200 p-5">
+        <div className="mb-3 flex justify-between">
+          <span className="font-semibold text-slate-700">Subtotal</span>
+          <span className="font-bold text-slate-900">
+            ₹{subtotal.toFixed(2)}
+          </span>
+        </div>
+
+        <p className="text-xs text-slate-500">
+          Delivery fees and other charges are calculated during order preview.
+        </p>
       </div>
     </aside>
   );
 }
+
+export default CartPanel;

@@ -5,3 +5,8 @@ export type Message = {
   content: string;
   timestamp: Date;
 };
+
+export type ToolActivity = {
+  tool: string;
+  status: "started" | "completed";
+};
