@@ -56,7 +56,7 @@ model Restaurant {
   description String?
   cuisine     String[]
   city        String
-  address     String
+  address     String?
   latitude    Float?
   longitude   Float?
   rating      Float    @default(0)
