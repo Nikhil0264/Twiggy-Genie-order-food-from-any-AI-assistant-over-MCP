@@ -1,13 +1,81 @@
 
 import { Router } from "express";
-import { randomUUID } from "crypto";
-import prisma from "../config/prisma.ts";
-import { authenticate, AuthRequest } from "../middleware/auth.ts";
-import { calculateEstimatedDeliveryMinutes } from "../services/deliveryEta.ts";
+import { randomUUID } from "node:crypto";
+import prisma from "../config/prisma";
+import { authenticate, AuthRequest } from "../middleware/auth";
+import { calculateEstimatedDeliveryMinutes } from "../services/deliveryEta";
 
 const router = Router();
 
 router.use(authenticate);
+
+function isAllowedForDiet(
+  diet: string,
+  foodType: string,
+  isJain: boolean
+): boolean {
+  switch (diet) {
+    case "VEG":
+      return foodType === "VEG";
+
+    case "EGGETARIAN":
+      return foodType === "VEG" || foodType === "EGG";
+
+    case "JAIN":
+      return foodType === "VEG" && isJain;
+
+    case "NONVEG":
+      return true;
+
+    default:
+      return false;
+  }
+}
+
+function hasAllergenConflict(
+  userAllergens: string[],
+  dishAllergens: string[]
+): boolean {
+  const restricted = new Set(
+    (userAllergens ?? []).map((a) => a.trim().toLowerCase())
+  );
+
+  return (dishAllergens ?? []).some((a) =>
+    restricted.has(a.trim().toLowerCase())
+  );
+}
+
+function validateCartItems(
+  items: Array<{
+    dish: {
+      name: string;
+      isActive: boolean;
+      foodType: string;
+      isJain: boolean;
+      allergens: string[];
+    };
+  }>,
+  diet: string,
+  allergens: string[]
+): string | null {
+  for (const item of items) {
+    const dish = item.dish;
+
+    if (!dish.isActive) {
+      return `${dish.name} is unavailable`;
+    }
+
+    if (!isAllowedForDiet(diet, dish.foodType, dish.isJain)) {
+      return `Dietary restriction violated by ${dish.name}`;
+    }
+
+    if (hasAllergenConflict(allergens, dish.allergens)) {
+      return `Allergen conflict in ${dish.name}`;
+    }
+  }
+
+  return null;
+}
 
 // ============================================
 // POST /api/orders/preview
@@ -38,7 +106,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       });
     }
 
-    // All items must belong to one restaurant
+    // All items must belong to one restaurant.
     const restaurantIds = [
       ...new Set(cart.items.map((item) => item.dish.restaurantId)),
     ];
@@ -59,54 +127,21 @@ router.post("/preview", async (req: AuthRequest, res) => {
       });
     }
 
-    // Validate dishes, dietary restrictions and allergens
-    for (const item of cart.items) {
-      const dish = item.dish;
+    // Revalidate availability, dietary restrictions and allergens.
+    const validationError = validateCartItems(
+      cart.items,
+      user.diet,
+      user.allergens
+    );
 
-      if (!dish.isActive) {
-        return res.status(400).json({
-          success: false,
-          message: `${dish.name} is unavailable`,
-        });
-      }
-
-      const dishAllergens = dish.allergens.map((a) => a.toLowerCase());
-      const userAllergens = user.allergens.map((a) => a.toLowerCase());
-
-      const allergenConflict = dishAllergens.some((a) =>
-        userAllergens.includes(a)
-      );
-
-      if (allergenConflict) {
-        return res.status(400).json({
-          success: false,
-          message: `Allergen conflict in ${dish.name}`,
-        });
-      }
-
-      if (user.diet === "VEG" && !dish.isVeg) {
-        return res.status(400).json({
-          success: false,
-          message: `Dietary restriction violated by ${dish.name}`,
-        });
-      }
-
-      if (user.diet === "JAIN" && (!dish.isVeg || !dish.isJain)) {
-        return res.status(400).json({
-          success: false,
-          message: `${dish.name} is not Jain-friendly`,
-        });
-      }
-
-      if (user.diet === "EGGETARIAN" && !dish.isVeg) {
-        return res.status(400).json({
-          success: false,
-          message: `Cannot verify ${dish.name} as eggetarian-safe`,
-        });
-      }
+    if (validationError) {
+      return res.status(400).json({
+        success: false,
+        message: validationError,
+      });
     }
 
-    // Calculate total
+    // Calculate total.
     const total = cart.items.reduce(
       (sum, item) =>
         sum + Number(item.dish.price) * item.quantity,
@@ -122,7 +157,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       });
     }
 
-    // Create cart snapshot
+    // Create a stable snapshot of the cart.
     const cartSnapshot = cart.items
       .map((item) => ({
         dishId: item.dishId,
@@ -133,7 +168,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
 
     const cartHash = JSON.stringify(cartSnapshot);
 
-    // Create confirmation with 5-minute expiry
+    // Confirmation expires after five minutes.
     const confirmation = await prisma.orderConfirmation.create({
       data: {
         id: randomUUID(),
@@ -143,7 +178,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       },
     });
 
-    // Calculate estimated delivery time for preview
+    // Calculate estimated delivery time.
     const estimatedDeliveryMinutes =
       calculateEstimatedDeliveryMinutes({
         restaurantLatitude: restaurant.latitude,
@@ -200,7 +235,7 @@ router.post("/place", async (req: AuthRequest, res) => {
       extraConfirmation,
     } = req.body ?? {};
 
-    // Require explicit confirmation
+    // Require explicit confirmation.
     if (
       typeof confirmationId !== "string" ||
       !confirmationId.trim() ||
@@ -217,7 +252,7 @@ router.post("/place", async (req: AuthRequest, res) => {
       async (tx) => {
         const now = new Date();
 
-        // 1. Find valid confirmation
+        // 1. Find an unused, unexpired confirmation belonging to this user.
         const confirmation = await tx.orderConfirmation.findFirst({
           where: {
             id: confirmationId,
@@ -233,7 +268,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("INVALID_CONFIRMATION");
         }
 
-        // 2. Fetch latest cart
+        // 2. Fetch the latest cart.
         const cart = await tx.cart.findUnique({
           where: {
             userId: user.id,
@@ -255,7 +290,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("EMPTY_CART");
         }
 
-        // 3. Validate cart snapshot
+        // 3. Verify the cart has not changed since preview.
         const snapshot = cart.items
           .map((item) => ({
             dishId: item.dishId,
@@ -268,7 +303,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("CART_CHANGED");
         }
 
-        // 4. Validate restaurant
+        // 4. Verify all items belong to one restaurant.
         const restaurantIds = [
           ...new Set(cart.items.map((item) => item.dish.restaurantId)),
         ];
@@ -283,52 +318,42 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("RESTAURANT_UNAVAILABLE");
         }
 
-        // 5. Revalidate dishes, diet and allergens
-        for (const item of cart.items) {
-          const dish = item.dish;
+        // 5. Revalidate availability, dietary restrictions and allergens.
+        const validationError = validateCartItems(
+          cart.items,
+          user.diet,
+          user.allergens
+        );
 
-          if (!dish.isActive) {
+        if (validationError) {
+          if (validationError.includes("unavailable")) {
             throw new Error("DISH_UNAVAILABLE");
           }
 
-          if (user.diet === "VEG" && !dish.isVeg) {
-            throw new Error("DIET_VIOLATION");
-          }
-
-          if (user.diet === "JAIN" && (!dish.isVeg || !dish.isJain)) {
-            throw new Error("DIET_VIOLATION");
-          }
-
-          if (user.diet === "EGGETARIAN" && !dish.isVeg) {
-            throw new Error("DIET_VIOLATION");
-          }
-
-          const dishAllergens = dish.allergens.map((a) => a.toLowerCase());
-          const userAllergens = user.allergens.map((a) => a.toLowerCase());
-
-          if (dishAllergens.some((a) => userAllergens.includes(a))) {
+          if (validationError.startsWith("Allergen conflict")) {
             throw new Error("ALLERGEN_CONFLICT");
           }
+
+          throw new Error("DIET_VIOLATION");
         }
 
-        // 6. Calculate final total
+        // 6. Recalculate the final total.
         const total = cart.items.reduce(
           (sum, item) =>
             sum + Number(item.dish.price) * item.quantity,
           0
         );
 
-        // Recheck budget
         if (total > Number(user.budget)) {
           throw new Error("BUDGET_EXCEEDED");
         }
 
-        // Additional confirmation above ₹2,000
+        // Require additional confirmation above ₹2,000.
         if (total > 2000 && extraConfirmation !== true) {
           throw new Error("EXTRA_CONFIRMATION_REQUIRED");
         }
 
-        // 7. Calculate estimated delivery time
+        // 7. Calculate estimated delivery time.
         const estimatedDeliveryMinutes =
           calculateEstimatedDeliveryMinutes({
             restaurantLatitude: restaurant.latitude,
@@ -340,7 +365,7 @@ router.post("/place", async (req: AuthRequest, res) => {
             ),
           });
 
-        // 8. Atomically claim confirmation
+        // 8. Atomically claim the confirmation.
         const claimed = await tx.orderConfirmation.updateMany({
           where: {
             id: confirmation.id,
@@ -359,7 +384,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("INVALID_CONFIRMATION");
         }
 
-        // 9. Create order with delivery address and ETA
+        // 9. Create the order.
         const order = await tx.order.create({
           data: {
             userId: user.id,
@@ -383,7 +408,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           },
         });
 
-        // 10. Clear cart
+        // 10. Clear the cart.
         await tx.cartItem.deleteMany({
           where: {
             cartId: cart.id,

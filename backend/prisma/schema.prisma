@@ -25,6 +25,11 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum FoodType {
+  VEG
+  EGG
+  NONVEG
+}
 // -------------------- USER --------------------
 
 
@@ -37,6 +42,7 @@ model User {
   phone        String?
   city         String
   address      String?
+  confirmations OrderConfirmation[]
 
   // Delivery location coordinates
   latitude     Float?
@@ -93,6 +99,7 @@ model Dish {
   prepTime    Int      @default(15)
   rating      Float    @default(0)
   isActive    Boolean  @default(true)
+  foodType FoodType @default(VEG)
 
   restaurantId String
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
@@ -178,7 +185,7 @@ model OrderConfirmation {
   expiresAt DateTime
   used      Boolean  @default(false)
   createdAt DateTime @default(now())
-
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId])
   @@index([expiresAt])
 }

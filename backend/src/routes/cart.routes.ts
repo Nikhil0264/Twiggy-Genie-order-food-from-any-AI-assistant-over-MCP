@@ -5,8 +5,43 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 
 const router = Router();
 
-// All cart routes require authentication
 router.use(authenticate);
+
+function isAllowedForDiet(
+  diet: string,
+  foodType: string,
+  isJain: boolean
+): boolean {
+  switch (diet) {
+    case "VEG":
+      return foodType === "VEG";
+
+    case "EGGETARIAN":
+      return foodType === "VEG" || foodType === "EGG";
+
+    case "JAIN":
+      return foodType === "VEG" && isJain;
+
+    case "NONVEG":
+      return true;
+
+    default:
+      return false;
+  }
+}
+
+function hasAllergenConflict(
+  userAllergens: string[],
+  dishAllergens: string[]
+): boolean {
+  const restricted = new Set(
+    userAllergens.map((allergen) => allergen.trim().toLowerCase())
+  );
+
+  return dishAllergens.some((allergen) =>
+    restricted.has(allergen.trim().toLowerCase())
+  );
+}
 
 // POST /api/cart/add
 router.post("/add", async (req: AuthRequest, res) => {
@@ -14,19 +49,16 @@ router.post("/add", async (req: AuthRequest, res) => {
     const { dishId, quantity = 1 } = req.body;
     const user = req.user!;
 
-    console.log("Cart request received:", {
-  userId: user.id,
-  dishId,
-  quantity,
-});
     if (
       typeof dishId !== "string" ||
-      !Number.isInteger(quantity) ||
-      quantity < 1
+      !dishId.trim() ||
+      !Number.isSafeInteger(quantity) ||
+      quantity < 1 ||
+      quantity > 99
     ) {
       return res.status(400).json({
         success: false,
-        message: "Valid dishId and quantity are required",
+        message: "Valid dishId and quantity between 1 and 99 are required",
       });
     }
 
@@ -34,7 +66,6 @@ router.post("/add", async (req: AuthRequest, res) => {
       where: { id: dishId },
       include: { restaurant: true },
     });
-      console.log("Dish found:", dish);
 
     if (!dish || !dish.isActive) {
       return res.status(404).json({
@@ -50,42 +81,27 @@ router.post("/add", async (req: AuthRequest, res) => {
       });
     }
 
-    // Dietary restrictions
-    if (user.diet === "VEG" && !dish.isVeg) {
+    // Enforce the user's dietary preference.
+    if (
+      !isAllowedForDiet(
+        user.diet,
+        dish.foodType,
+        dish.isJain
+      )
+    ) {
       return res.status(400).json({
         success: false,
-        message: "This dish does not meet your vegetarian preference",
+        message: "This dish does not meet your dietary preference",
       });
     }
 
-    if (user.diet === "JAIN" && (!dish.isVeg || !dish.isJain)) {
-      return res.status(400).json({
-        success: false,
-        message: "This dish is not Jain-friendly",
-      });
-    }
-
-    // Conservative handling until the schema distinguishes egg from meat
-    if (user.diet === "EGGETARIAN" && !dish.isVeg) {
-      return res.status(400).json({
-        success: false,
-        message: "This dish cannot be verified as eggetarian-safe",
-      });
-    }
-
-    const restrictedAllergens = user.allergens.map((a) =>
-      a.toLowerCase()
-    );
-
-    const dishAllergens = dish.allergens.map((a) =>
-      a.toLowerCase()
-    );
-
-    const allergenConflict = dishAllergens.some((allergen) =>
-      restrictedAllergens.includes(allergen)
-    );
-
-    if (allergenConflict) {
+    // Enforce allergen restrictions.
+    if (
+      hasAllergenConflict(
+        user.allergens ?? [],
+        dish.allergens ?? []
+      )
+    ) {
       return res.status(400).json({
         success: false,
         message: "This dish contains an allergen in your profile",
@@ -98,9 +114,6 @@ router.post("/add", async (req: AuthRequest, res) => {
       create: { userId: user.id },
     });
 
-
-    console.log("Cart found/created:", cart);
-    
     const existingItem = await prisma.cartItem.findUnique({
       where: {
         cartId_dishId: {
@@ -112,17 +125,26 @@ router.post("/add", async (req: AuthRequest, res) => {
 
     const newQuantity = (existingItem?.quantity ?? 0) + quantity;
 
-    // Check the user's cart budget before adding
+    if (newQuantity > 99) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum quantity for a dish is 99",
+      });
+    }
+
+    // Calculate the current cart total.
     const currentItems = await prisma.cartItem.findMany({
       where: { cartId: cart.id },
       include: { dish: true },
     });
 
     const currentTotal = currentItems.reduce(
-      (sum, item) => sum + Number(item.dish.price) * item.quantity,
+      (sum, item) =>
+        sum + Number(item.dish.price) * item.quantity,
       0
     );
 
+    // Calculate the total after adding this quantity.
     const newTotal =
       currentTotal + Number(dish.price) * quantity;
 

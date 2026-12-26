@@ -1,137 +1,232 @@
+
 import { PrismaClient } from "@prisma/client";
 import { readFile } from "node:fs/promises";
 
 const prisma = new PrismaClient();
 
+type FoodType = "VEG" | "EGG" | "NONVEG";
+
 const restaurants = JSON.parse(
   await readFile(
-    new URL("./data/restaurants.json", import.meta.url),
+    new URL("../data/restaurants.json", import.meta.url),
     "utf-8"
   )
 );
 
 const dishes = JSON.parse(
   await readFile(
-    new URL("./data/dishes.json", import.meta.url),
+    new URL("../data/dishes.json", import.meta.url),
     "utf-8"
   )
 );
 
-async function main() {
-  // ---------------- RESTAURANTS ----------------
+function getFoodType(dish: any): FoodType {
+  const value = String(
+    dish.veg_type ?? dish.foodType ?? dish.food_type ?? ""
+  )
+    .trim()
+    .toLowerCase();
 
-  console.log("Importing restaurants...");
+  const mapping: Record<string, FoodType> = {
+    veg: "VEG",
+    vegetarian: "VEG",
+    egg: "EGG",
+    eggetarian: "EGG",
+    nonveg: "NONVEG",
+    non_veg: "NONVEG",
+    "non-veg": "NONVEG",
+    nonvegetarian: "NONVEG",
+  };
 
-  const restaurantResult =
-    await prisma.restaurant.createMany({
-      data: restaurants.map((r) => ({
-        id: r.id,
-        name: r.name,
-        city: r.city,
+  const foodType = mapping[value];
 
-        cuisine: Array.isArray(r.cuisine)
-          ? r.cuisine
-          : [r.cuisine],
-
-        description: r.description ?? null,
-
-        latitude: r.lat ?? null,
-        longitude: r.lng ?? null,
-
-        rating: r.rating ?? 0,
-
-        isOpen: r.isOpen ?? true,
-      })),
-
-      skipDuplicates: true,
-    });
-
-  console.log(
-    "Restaurants inserted:",
-    restaurantResult.count
-  );
-
-  // ---------------- VALIDATION ----------------
-
-  console.log("Checking dish data...");
-
-  const missingRestaurantIds = dishes.filter(
-    (d) =>
-      !(d.restaurantId ?? d.restaurant_id)
-  );
-
-  if (missingRestaurantIds.length > 0) {
-    console.log(
-      "First invalid dish:",
-      missingRestaurantIds[0]
-    );
-
+  if (!foodType) {
     throw new Error(
-      `${missingRestaurantIds.length} dishes have no restaurant ID`
+      `Invalid food type "${value}" for dish ${dish.id}`
     );
   }
 
+  return foodType;
+}
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+
+  for (let i = 0; i < items.length; i += size) {
+    result.push(items.slice(i, i + size));
+  }
+
+  return result;
+}
+
+function validateDataset() {
+  if (!Array.isArray(restaurants) || !Array.isArray(dishes)) {
+    throw new Error("Restaurant and dish datasets must be JSON arrays");
+  }
+
+  const restaurantIds = new Set<string>();
+  const dishIds = new Set<string>();
+
+  for (const restaurant of restaurants) {
+    if (!restaurant.id || !restaurant.name || !restaurant.city) {
+      throw new Error(
+        `Invalid restaurant record: ${JSON.stringify(restaurant)}`
+      );
+    }
+
+    if (restaurantIds.has(restaurant.id)) {
+      throw new Error(`Duplicate restaurant ID: ${restaurant.id}`);
+    }
+
+    restaurantIds.add(restaurant.id);
+  }
+
+  for (const dish of dishes) {
+    if (!dish.id || !dish.name || !dish.price) {
+      throw new Error(
+        `Invalid dish record: ${JSON.stringify(dish)}`
+      );
+    }
+
+    if (dishIds.has(dish.id)) {
+      throw new Error(`Duplicate dish ID: ${dish.id}`);
+    }
+
+    dishIds.add(dish.id);
+
+    const restaurantId = dish.restaurant_id ?? dish.restaurantId;
+
+    if (!restaurantIds.has(restaurantId)) {
+      throw new Error(
+        `Dish ${dish.id} references unknown restaurant ${restaurantId}`
+      );
+    }
+
+    // Validate food classification before writing anything.
+    getFoodType(dish);
+  }
+}
+
+async function main() {
+  console.log("Validating dataset...");
+  validateDataset();
+
+  console.log(`Restaurants found: ${restaurants.length}`);
+  console.log(`Dishes found: ${dishes.length}`);
+
+  // ---------------- RESTAURANTS ----------------
+
+  console.log("Importing/updating restaurants...");
+
+  let restaurantCount = 0;
+
+  for (const batch of chunks(restaurants, 25)) {
+    await Promise.all(
+      batch.map((r: any) => {
+        const data = {
+          name: r.name,
+          city: r.city,
+
+          cuisine: Array.isArray(r.cuisine)
+            ? r.cuisine
+            : [r.cuisine],
+
+          description: r.description ?? null,
+
+          latitude: r.lat ?? r.latitude ?? null,
+          longitude: r.lng ?? r.longitude ?? null,
+
+          rating: r.rating ?? 0,
+          isOpen: r.is_open ?? r.isOpen ?? true,
+          isActive: true,
+        };
+
+        return prisma.restaurant.upsert({
+          where: { id: r.id },
+          create: {
+            id: r.id,
+            ...data,
+          },
+          update: data,
+        });
+      })
+    );
+
+    restaurantCount += batch.length;
+  }
+
+  console.log(`Restaurants imported/updated: ${restaurantCount}`);
+
   // ---------------- DISHES ----------------
 
-  console.log("Importing dishes...");
+  console.log("Importing/updating dishes...");
 
-  const dishResult =
-    await prisma.dish.createMany({
-      data: dishes.map((d) => ({
-        id: d.id,
+  let dishCount = 0;
 
-        restaurantId:
-          d.restaurantId ??
-          d.restaurant_id,
+  for (const batch of chunks(dishes, 50)) {
+    await Promise.all(
+      batch.map((d: any) => {
+        const foodType = getFoodType(d);
 
-        name: d.name,
+        const data = {
+          restaurantId: d.restaurant_id ?? d.restaurantId,
 
-        description:
-          d.description ?? null,
+          name: d.name,
+          description: d.description ?? null,
+          price: d.price,
 
-        price: d.price,
+          foodType,
 
-        isVeg:
-          d.isVeg ??
-          d.is_veg ??
-          true,
+          // Retained temporarily for compatibility with existing routes.
+          // The backend will be migrated to foodType in the next steps.
+          isVeg: foodType === "VEG",
 
-        isJain:
-          d.isJain ??
-          d.is_jain ??
-          false,
+          isJain:
+            d.jain_friendly ??
+            d.isJain ??
+            d.is_jain ??
+            false,
 
-        spiceLevel:
-          d.spiceLevel ??
-          d.spice_level ??
-          1,
+          spiceLevel:
+            d.spice_level ??
+            d.spiceLevel ??
+            1,
 
-        allergens: d.allergens ?? [],
+          allergens: Array.isArray(d.allergens)
+            ? d.allergens
+            : [],
 
-        prepTime:
-          d.prepTime ??
-          d.prep_time ??
-          15,
+          prepTime:
+            d.prep_minutes ??
+            d.prepTime ??
+            d.prep_time ??
+            15,
 
-        rating: d.rating ?? 0,
-      })),
+          rating: d.rating ?? 0,
+          isActive: true,
+        };
 
-      skipDuplicates: true,
-    });
+        return prisma.dish.upsert({
+          where: { id: d.id },
+          create: {
+            id: d.id,
+            ...data,
+          },
+          update: data,
+        });
+      })
+    );
 
-  console.log(
-    "Dishes inserted:",
-    dishResult.count
-  );
+    dishCount += batch.length;
+  }
+
+  console.log(`Dishes imported/updated: ${dishCount}`);
+  console.log("Dataset import completed successfully.");
 }
 
 main()
   .catch((error) => {
-    console.error(
-      "Dataset import failed:",
-      error
-    );
-
+    console.error("Dataset import failed:", error);
     process.exitCode = 1;
   })
   .finally(async () => {
