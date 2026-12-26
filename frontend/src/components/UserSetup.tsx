@@ -1,5 +1,7 @@
 
 import { useState } from "react";
+import type { FormEvent } from "react";
+
 import {
   createUserSession,
   type UserProfile,
@@ -8,6 +10,24 @@ import {
 type UserSetupProps = {
   onSuccess: () => void;
 };
+
+const AVAILABLE_CITIES = [
+  "Bengaluru",
+  "Mumbai",
+  "Delhi",
+  "Hyderabad",
+  "Chennai",
+  "Pune",
+];
+
+const AVAILABLE_ALLERGENS = [
+  "peanuts",
+  "milk",
+  "gluten",
+  "soy",
+  "tree nuts",
+  "shellfish",
+];
 
 export default function UserSetup({ onSuccess }: UserSetupProps) {
   const [diet, setDiet] = useState<UserProfile["diet"]>("veg");
@@ -20,15 +40,6 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const availableAllergens = [
-    "peanuts",
-    "milk",
-    "gluten",
-    "soy",
-    "tree nuts",
-    "shellfish",
-  ];
-
   function toggleAllergen(value: string) {
     setAllergens((previous) =>
       previous.includes(value)
@@ -37,20 +48,30 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
     );
   }
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+
+    if (loading) return;
+
     setError("");
 
     const hasLatitude = latitude.trim() !== "";
     const hasLongitude = longitude.trim() !== "";
 
     if (hasLatitude !== hasLongitude) {
-      setError("Please enter both latitude and longitude, or leave both blank.");
+      setError(
+        "Please enter both latitude and longitude, or leave both blank."
+      );
       return;
     }
 
-    const parsedLatitude = hasLatitude ? Number(latitude) : undefined;
-    const parsedLongitude = hasLongitude ? Number(longitude) : undefined;
+    const parsedLatitude = hasLatitude
+      ? Number(latitude)
+      : undefined;
+
+    const parsedLongitude = hasLongitude
+      ? Number(longitude)
+      : undefined;
 
     if (
       (parsedLatitude !== undefined &&
@@ -66,15 +87,21 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
       return;
     }
 
-    if (!city.trim() || !address.trim() || budget <= 0) {
-      setError("Please complete all required profile fields.");
+    if (
+      !AVAILABLE_CITIES.includes(city) ||
+      !address.trim() ||
+      !Number.isFinite(budget) ||
+      budget <= 0 ||
+      budget > 100000
+    ) {
+      setError("Please enter valid profile information.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const profile = {
+      const profile: UserProfile = {
         diet,
         allergens,
         city: city.trim(),
@@ -87,10 +114,11 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
       await createUserSession(profile);
       onSuccess();
     } catch (err) {
+      console.error("Session creation error:", err);
+
       setError(
-        "Unable to create your session. Check your backend connection."
+        "Unable to create your session. Please check your backend connection and try again."
       );
-      console.error(err);
     } finally {
       setLoading(false);
     }
@@ -106,30 +134,47 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
           <h1 className="text-3xl font-bold text-orange-600">
             Twiggy Genie
           </h1>
+
           <p className="mt-2 text-sm text-slate-500">
             Let's personalize your food experience.
           </p>
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">
+          <label
+            htmlFor="city"
+            className="mb-2 block text-sm font-medium"
+          >
             Your city
           </label>
-          <input
+
+          <select
+            id="city"
             required
             value={city}
             onChange={(e) => setCity(e.target.value)}
             className="w-full rounded-lg border p-3"
-            placeholder="Enter your city"
-          />
+          >
+            {AVAILABLE_CITIES.map((availableCity) => (
+              <option key={availableCity} value={availableCity}>
+                {availableCity}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">
+          <label
+            htmlFor="address"
+            className="mb-2 block text-sm font-medium"
+          >
             Delivery address
           </label>
+
           <textarea
+            id="address"
             required
+            maxLength={500}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
             className="w-full rounded-lg border p-3"
@@ -139,11 +184,20 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
         </div>
 
         <div className="space-y-3">
+          <h3 className="text-sm font-semibold text-slate-800">
+            Delivery coordinates (optional)
+          </h3>
+
           <div>
-            <label className="mb-2 block text-sm font-medium">
-              Delivery latitude (optional)
+            <label
+              htmlFor="latitude"
+              className="mb-2 block text-sm font-medium"
+            >
+              Latitude
             </label>
+
             <input
+              id="latitude"
               type="number"
               step="any"
               min="-90"
@@ -156,10 +210,15 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-medium">
-              Delivery longitude (optional)
+            <label
+              htmlFor="longitude"
+              className="mb-2 block text-sm font-medium"
+            >
+              Longitude
             </label>
+
             <input
+              id="longitude"
               type="number"
               step="any"
               min="-180"
@@ -178,10 +237,15 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">
+          <label
+            htmlFor="diet"
+            className="mb-2 block text-sm font-medium"
+          >
             Dietary preference
           </label>
+
           <select
+            id="diet"
             value={diet}
             onChange={(e) =>
               setDiet(e.target.value as UserProfile["diet"])
@@ -196,12 +260,12 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">
+          <p className="mb-2 block text-sm font-medium">
             Allergens to avoid
-          </label>
+          </p>
 
           <div className="grid grid-cols-2 gap-3">
-            {availableAllergens.map((allergen) => (
+            {AVAILABLE_ALLERGENS.map((allergen) => (
               <label
                 key={allergen}
                 className="flex items-center gap-2 text-sm"
@@ -210,7 +274,9 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
                   type="checkbox"
                   checked={allergens.includes(allergen)}
                   onChange={() => toggleAllergen(allergen)}
+                  disabled={loading}
                 />
+
                 {allergen}
               </label>
             ))}
@@ -218,13 +284,19 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
         </div>
 
         <div>
-          <label className="mb-2 block text-sm font-medium">
+          <label
+            htmlFor="budget"
+            className="mb-2 block text-sm font-medium"
+          >
             Food budget (₹)
           </label>
+
           <input
+            id="budget"
             type="number"
             min="1"
             max="100000"
+            step="1"
             required
             value={budget}
             onChange={(e) => setBudget(Number(e.target.value))}
@@ -233,18 +305,25 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
         </div>
 
         {error && (
-          <p className="text-sm text-red-600">{error}</p>
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 p-3 text-sm text-red-600"
+          >
+            {error}
+          </p>
         )}
 
         <button
           type="submit"
           disabled={
             loading ||
-            !city.trim() ||
+            !city ||
             !address.trim() ||
-            budget <= 0
+            !Number.isFinite(budget) ||
+            budget <= 0 ||
+            budget > 100000
           }
-          className="w-full rounded-xl bg-orange-500 p-3 font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
+          className="w-full rounded-xl bg-orange-500 p-3 font-semibold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? "Creating session..." : "Start ordering"}
         </button>

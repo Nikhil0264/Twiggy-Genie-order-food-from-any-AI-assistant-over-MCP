@@ -11,13 +11,23 @@ export type UserProfile = {
   longitude?: number;
 };
 
+type SessionResponse = {
+  token: string;
+  [key: string]: unknown;
+};
+
 export async function createUserSession(profile: UserProfile) {
-  const response = await api.post("/eval/token", profile);
+  const response = await api.post<SessionResponse>(
+    "/eval/token",
+    profile
+  );
 
-  const token = response.data.token;
+  const token = response.data?.token;
 
-  if (!token) {
-    throw new Error("Backend did not return an authentication token.");
+  if (typeof token !== "string" || !token.trim()) {
+    throw new Error(
+      "Backend did not return a valid authentication token."
+    );
   }
 
   localStorage.setItem("twiggy_token", token);
@@ -25,10 +35,10 @@ export async function createUserSession(profile: UserProfile) {
   return response.data;
 }
 
-export function logoutUser() {
+export function logoutUser(): void {
   localStorage.removeItem("twiggy_token");
 }
 
-export function isAuthenticated() {
+export function isAuthenticated(): boolean {
   return Boolean(localStorage.getItem("twiggy_token"));
 }

@@ -34,6 +34,23 @@ type Props = {
   orderId: string;
 };
 
+function formatStatus(status: string) {
+  return status
+    .replaceAll("_", " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function formatDate(value: string) {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Unavailable";
+  }
+
+  return date.toLocaleString();
+}
+
 function OrderTracking({ orderId }: Props) {
   const [order, setOrder] = useState<OrderData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,25 +58,38 @@ function OrderTracking({ orderId }: Props) {
   const [cancelling, setCancelling] = useState(false);
 
   const fetchOrder = useCallback(async () => {
+    if (!orderId?.trim()) {
+      setError("A valid order ID is required.");
+      return;
+    }
+
     try {
       setLoading(true);
       setError("");
 
       const response = await trackOrder(orderId);
-      setOrder(response.order);
+
+      if (!response?.order) {
+        throw new Error("Order details were not returned.");
+      }
+
+      setOrder(response.order as OrderData);
     } catch (err) {
       console.error("Order tracking error:", err);
-      setError("Unable to retrieve order details.");
+      setError("Unable to retrieve order details. Please try again.");
     } finally {
       setLoading(false);
     }
   }, [orderId]);
 
   useEffect(() => {
+    setOrder(null);
     void fetchOrder();
   }, [fetchOrder]);
 
   const handleCancel = async () => {
+    if (!order || cancelling || loading) return;
+
     const confirmed = window.confirm(
       "Are you sure you want to cancel this order?"
     );
@@ -74,7 +104,7 @@ function OrderTracking({ orderId }: Props) {
       await fetchOrder();
     } catch (err) {
       console.error("Order cancellation error:", err);
-      setError("Unable to cancel this order.");
+      setError("Unable to cancel this order. Please refresh and try again.");
     } finally {
       setCancelling(false);
     }
@@ -84,9 +114,9 @@ function OrderTracking({ orderId }: Props) {
     order?.status === "PLACED" ||
     order?.status === "ACCEPTED";
 
-  const statusLabel = order?.status
-    ? order.status.replaceAll("_", " ")
-    : "";
+  const isTerminal =
+    order?.status === "DELIVERED" ||
+    order?.status === "CANCELLED";
 
   return (
     <div className="max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -99,8 +129,9 @@ function OrderTracking({ orderId }: Props) {
         </div>
 
         <button
+          type="button"
           onClick={() => void fetchOrder()}
-          disabled={loading}
+          disabled={loading || cancelling}
           className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
           title="Refresh order status"
         >
@@ -129,10 +160,11 @@ function OrderTracking({ orderId }: Props) {
 
       {!order && !loading && (
         <button
+          type="button"
           onClick={() => void fetchOrder()}
           className="w-full rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600"
         >
-          Load order details
+          Try again
         </button>
       )}
 
@@ -147,9 +179,17 @@ function OrderTracking({ orderId }: Props) {
               )}
 
               <span className="font-semibold">
-                {statusLabel}
+                {formatStatus(order.status)}
               </span>
             </div>
+
+            {isTerminal && (
+              <p className="mt-2 text-sm text-slate-600">
+                {order.status === "DELIVERED"
+                  ? "Your order has been delivered. Enjoy your meal!"
+                  : "This order has been cancelled."}
+              </p>
+            )}
           </div>
 
           <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
@@ -166,13 +206,14 @@ function OrderTracking({ orderId }: Props) {
               <p className="mt-2 text-sm text-slate-700">
                 This order was cancelled.
               </p>
-            ) : order.estimatedDeliveryMinutes !== null ? (
+            ) : order.estimatedDeliveryMinutes != null &&
+              Number.isFinite(order.estimatedDeliveryMinutes) ? (
               <p className="mt-2 text-2xl font-bold text-orange-700">
                 {order.estimatedDeliveryMinutes} minutes
               </p>
             ) : (
               <p className="mt-2 text-sm text-slate-600">
-                ETA unavailable. Delivery coordinates are missing.
+                ETA unavailable. Delivery coordinates may be missing.
               </p>
             )}
 
@@ -197,20 +238,26 @@ function OrderTracking({ orderId }: Props) {
               Order Items
             </h4>
 
-            {order.items.map((item, index) => (
-              <div
-                key={`${item.name}-${index}`}
-                className="flex justify-between gap-3 text-sm"
-              >
-                <span className="text-slate-700">
-                  {item.name} × {item.quantity}
-                </span>
+            {order.items?.length ? (
+              order.items.map((item, index) => (
+                <div
+                  key={`${item.name}-${index}`}
+                  className="flex justify-between gap-3 text-sm"
+                >
+                  <span className="text-slate-700">
+                    {item.name} × {item.quantity}
+                  </span>
 
-                <span className="font-medium">
-                  ₹{(item.price * item.quantity).toFixed(2)}
-                </span>
-              </div>
-            ))}
+                  <span className="font-medium">
+                    ₹{(item.price * item.quantity).toFixed(2)}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="text-sm text-slate-500">
+                No order items available.
+              </p>
+            )}
           </div>
 
           <div className="flex justify-between border-t border-slate-200 pt-3 font-bold">
@@ -218,15 +265,16 @@ function OrderTracking({ orderId }: Props) {
             <span>₹{Number(order.total).toFixed(2)}</span>
           </div>
 
-          <p className="text-xs text-slate-500">
-            Last updated:{" "}
-            {new Date(order.lastUpdated).toLocaleString()}
-          </p>
+          <div className="space-y-1 text-xs text-slate-500">
+            <p>Placed: {formatDate(order.placedAt)}</p>
+            <p>Last updated: {formatDate(order.lastUpdated)}</p>
+          </div>
 
           {canCancel && (
             <button
+              type="button"
               onClick={handleCancel}
-              disabled={cancelling}
+              disabled={cancelling || loading}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
             >
               <XCircle size={17} />
