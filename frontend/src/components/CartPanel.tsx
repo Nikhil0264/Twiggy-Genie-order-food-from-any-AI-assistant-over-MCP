@@ -7,7 +7,7 @@ import {
   LoaderCircle,
 } from "lucide-react";
 
-import { useCart } from "../context/CartContext";
+import { useCart } from "../context/useCart";
 
 function CartPanel() {
   const { items, loading, refreshCart, removeItem } = useCart();

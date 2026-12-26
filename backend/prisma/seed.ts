@@ -120,7 +120,8 @@ async function main() {
 
   let restaurantCount = 0;
 
-  for (const batch of chunks(restaurants, 25)) {
+  // Keep the pooler load low so batches do not open too many connections at once.
+  for (const batch of chunks(restaurants, 5)) {
     await Promise.all(
       batch.map((r: any) => {
         const data = {
@@ -163,7 +164,7 @@ async function main() {
 
   let dishCount = 0;
 
-  for (const batch of chunks(dishes, 50)) {
+  for (const batch of chunks(dishes, 5)) {
     await Promise.all(
       batch.map((d: any) => {
         const foodType = getFoodType(d);

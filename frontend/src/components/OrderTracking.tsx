@@ -51,9 +51,9 @@ function formatDate(value: string) {
   return date.toLocaleString();
 }
 
-function OrderTracking({ orderId }: Props) {
+function OrderTrackingView({ orderId }: Props) {
   const [order, setOrder] = useState<OrderData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancelling, setCancelling] = useState(false);
 
@@ -83,7 +83,6 @@ function OrderTracking({ orderId }: Props) {
   }, [orderId]);
 
   useEffect(() => {
-    setOrder(null);
     void fetchOrder();
   }, [fetchOrder]);
 
@@ -287,4 +286,6 @@ function OrderTracking({ orderId }: Props) {
   );
 }
 
-export default OrderTracking;
+export default function OrderTracking({ orderId }: Props) {
+  return <OrderTrackingView key={orderId} orderId={orderId} />;
+}

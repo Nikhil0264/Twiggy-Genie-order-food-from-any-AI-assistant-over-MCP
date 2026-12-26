@@ -20,7 +20,7 @@ import {
 import { placeOrder } from "../services/orders";
 import type { Message } from "../types";
 
-import { useCart } from "../context/CartContext";
+import { useCart } from "../context/useCart";
 
 function formatToolName(name: string) {
   return name
