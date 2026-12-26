@@ -11,8 +11,8 @@ export async function getMCPTools(
     type: "function",
     function: {
       name: tool.name,
-      description: tool.description ?? `Execute ${tool.name}`,
-      parameters: tool.inputSchema as unknown as Record<string, unknown>,
+      description: tool.description || `Execute ${tool.name}`,
+      parameters: tool.inputSchema as Record<string, unknown>,
     },
   }));
 }
@@ -22,14 +22,37 @@ export async function executeMCPTool(
   toolName: string,
   args: Record<string, unknown>
 ): Promise<string> {
-  const result = await client.callTool({
-    name: toolName,
-    arguments: args,
-  });
+  try {
+    const result = await client.callTool({
+      name: toolName,
+      arguments: args,
+    });
 
-  if (result.isError) {
-    throw new Error(`MCP tool failed: ${toolName}`);
+    if (result.isError) {
+      const errorContent = result.content
+        .filter((item) => item.type === "text")
+        .map((item) => item.text)
+        .join("\n");
+
+      throw new Error(
+        errorContent || `MCP tool failed: ${toolName}`
+      );
+    }
+
+    if (result.structuredContent) {
+      return JSON.stringify(result.structuredContent);
+    }
+
+    const textContent = result.content
+      .filter((item) => item.type === "text")
+      .map((item) => item.text)
+      .join("\n");
+
+    return textContent || JSON.stringify(result);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Unknown MCP error";
+
+    throw new Error(`Tool "${toolName}" failed: ${message}`);
   }
-
-  return JSON.stringify(result);
 }

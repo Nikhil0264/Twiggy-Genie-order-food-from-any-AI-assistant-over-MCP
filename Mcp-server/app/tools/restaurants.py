@@ -5,10 +5,7 @@ from mcp.server.fastmcp import Context
 
 from app.auth import get_user_token
 
-BACKEND_URL = os.getenv(
-    "BACKEND_URL",
-    "http://localhost:5000"
-)
+BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:5000")
 
 
 async def search_restaurants(

@@ -3,6 +3,7 @@ import { Router } from "express";
 import { randomUUID } from "crypto";
 import prisma from "../config/prisma.ts";
 import { authenticate, AuthRequest } from "../middleware/auth.ts";
+import { calculateEstimatedDeliveryMinutes } from "../services/deliveryEta.ts";
 
 const router = Router();
 
@@ -142,6 +143,18 @@ router.post("/preview", async (req: AuthRequest, res) => {
       },
     });
 
+    // Calculate estimated delivery time for preview
+    const estimatedDeliveryMinutes =
+      calculateEstimatedDeliveryMinutes({
+        restaurantLatitude: restaurant.latitude,
+        restaurantLongitude: restaurant.longitude,
+        userLatitude: user.latitude,
+        userLongitude: user.longitude,
+        preparationTimes: cart.items.map(
+          (item) => item.dish.prepTime
+        ),
+      });
+
     return res.status(200).json({
       success: true,
       message: "Please review your order before confirming",
@@ -160,6 +173,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       total,
       budget: Number(user.budget),
       deliveryAddress: user.address,
+      estimatedDeliveryMinutes,
       requiresExplicitConfirmation: true,
       requiresExtraConfirmation: total > 2000,
     });
@@ -314,7 +328,19 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("EXTRA_CONFIRMATION_REQUIRED");
         }
 
-        // 7. Atomically claim confirmation
+        // 7. Calculate estimated delivery time
+        const estimatedDeliveryMinutes =
+          calculateEstimatedDeliveryMinutes({
+            restaurantLatitude: restaurant.latitude,
+            restaurantLongitude: restaurant.longitude,
+            userLatitude: user.latitude,
+            userLongitude: user.longitude,
+            preparationTimes: cart.items.map(
+              (item) => item.dish.prepTime
+            ),
+          });
+
+        // 8. Atomically claim confirmation
         const claimed = await tx.orderConfirmation.updateMany({
           where: {
             id: confirmation.id,
@@ -333,13 +359,14 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("INVALID_CONFIRMATION");
         }
 
-        // 8. Create order with delivery address snapshot
+        // 9. Create order with delivery address and ETA
         const order = await tx.order.create({
           data: {
             userId: user.id,
             total,
             status: "PLACED",
             deliveryAddress: user.address,
+            estimatedDeliveryMinutes,
             confirmationId: confirmation.id,
 
             items: {
@@ -356,7 +383,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           },
         });
 
-        // 9. Clear cart
+        // 10. Clear cart
         await tx.cartItem.deleteMany({
           where: {
             cartId: cart.id,
@@ -466,6 +493,7 @@ router.get("/:orderId/track", async (req: AuthRequest, res) => {
         status: order.status,
         total: Number(order.total),
         deliveryAddress: order.deliveryAddress,
+        estimatedDeliveryMinutes: order.estimatedDeliveryMinutes,
 
         items: order.items.map((item) => ({
           name: item.dishName,

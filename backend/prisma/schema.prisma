@@ -27,6 +27,7 @@ enum OrderStatus {
 
 // -------------------- USER --------------------
 
+
 model User {
   id           String   @id @default(uuid())
   email        String?  @unique
@@ -36,6 +37,11 @@ model User {
   phone        String?
   city         String
   address      String?
+
+  // Delivery location coordinates
+  latitude     Float?
+  longitude    Float?
+
   diet         Diet     @default(VEG)
   allergens    String[] @default([])
   budget       Decimal  @default(500) @db.Decimal(10, 2)
@@ -48,6 +54,7 @@ model User {
 
   @@index([city])
 }
+
 
 // -------------------- RESTAURANT --------------------
 
@@ -129,13 +136,14 @@ model CartItem {
 // -------------------- ORDER --------------------
 
 model Order {
-  id     String @id @default(uuid())
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
-  deliveryAddress String?
-  status         OrderStatus @default(PLACED)
-  total          Decimal     @db.Decimal(10, 2)
-  confirmationId String?     @unique
+  id                       String      @id @default(uuid())
+  userId                   String
+  user                     User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  deliveryAddress          String?
+  estimatedDeliveryMinutes Int?
+  status                   OrderStatus @default(PLACED)
+  total                    Decimal     @db.Decimal(10, 2)
+  confirmationId           String?     @unique
 
   items OrderItem[]
 

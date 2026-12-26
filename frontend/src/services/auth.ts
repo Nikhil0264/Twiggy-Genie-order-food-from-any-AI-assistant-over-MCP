@@ -7,6 +7,8 @@ export type UserProfile = {
   city: string;
   budget: number;
   address: string;
+  latitude?: number;
+  longitude?: number;
 };
 
 export async function createUserSession(profile: UserProfile) {

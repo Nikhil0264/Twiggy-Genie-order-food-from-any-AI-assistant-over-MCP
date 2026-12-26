@@ -1,11 +1,13 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Package,
   RefreshCw,
   XCircle,
   CheckCircle2,
   Clock,
+  MapPin,
+  Bike,
 } from "lucide-react";
 
 import {
@@ -17,6 +19,8 @@ type OrderData = {
   id: string;
   status: string;
   total: number;
+  deliveryAddress: string | null;
+  estimatedDeliveryMinutes: number | null;
   items: {
     name: string;
     quantity: number;
@@ -36,7 +40,7 @@ function OrderTracking({ orderId }: Props) {
   const [error, setError] = useState("");
   const [cancelling, setCancelling] = useState(false);
 
-  const fetchOrder = async () => {
+  const fetchOrder = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
@@ -49,11 +53,12 @@ function OrderTracking({ orderId }: Props) {
     } finally {
       setLoading(false);
     }
-  };
-    useEffect(() => {
-    void fetchOrder();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId]);
+
+  useEffect(() => {
+    void fetchOrder();
+  }, [fetchOrder]);
+
   const handleCancel = async () => {
     const confirmed = window.confirm(
       "Are you sure you want to cancel this order?"
@@ -94,7 +99,7 @@ function OrderTracking({ orderId }: Props) {
         </div>
 
         <button
-          onClick={fetchOrder}
+          onClick={() => void fetchOrder()}
           disabled={loading}
           className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
           title="Refresh order status"
@@ -110,20 +115,25 @@ function OrderTracking({ orderId }: Props) {
         Order ID: {orderId}
       </p>
 
-      {!order && (
-        <button
-          onClick={fetchOrder}
-          disabled={loading}
-          className="w-full rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
-        >
-          {loading ? "Loading..." : "Load order details"}
-        </button>
+      {loading && !order && (
+        <p className="text-sm text-slate-500">
+          Loading order details...
+        </p>
       )}
 
       {error && (
         <p className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
           {error}
         </p>
+      )}
+
+      {!order && !loading && (
+        <button
+          onClick={() => void fetchOrder()}
+          className="w-full rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600"
+        >
+          Load order details
+        </button>
       )}
 
       {order && (
@@ -142,7 +152,51 @@ function OrderTracking({ orderId }: Props) {
             </div>
           </div>
 
+          <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
+            <div className="flex items-center gap-2 text-sm font-semibold text-orange-800">
+              <Bike size={19} />
+              Estimated Delivery Time
+            </div>
+
+            {order.status === "DELIVERED" ? (
+              <p className="mt-2 text-sm text-slate-700">
+                Your order has been delivered!
+              </p>
+            ) : order.status === "CANCELLED" ? (
+              <p className="mt-2 text-sm text-slate-700">
+                This order was cancelled.
+              </p>
+            ) : order.estimatedDeliveryMinutes !== null ? (
+              <p className="mt-2 text-2xl font-bold text-orange-700">
+                {order.estimatedDeliveryMinutes} minutes
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-slate-600">
+                ETA unavailable. Delivery coordinates are missing.
+              </p>
+            )}
+
+            <p className="mt-1 text-xs text-slate-500">
+              Approximate estimate; actual delivery time may vary.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 p-3">
+            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800">
+              <MapPin size={17} className="text-orange-500" />
+              Delivery Address
+            </div>
+
+            <p className="text-sm text-slate-600">
+              {order.deliveryAddress || "No delivery address available."}
+            </p>
+          </div>
+
           <div className="space-y-3">
+            <h4 className="text-sm font-semibold text-slate-800">
+              Order Items
+            </h4>
+
             {order.items.map((item, index) => (
               <div
                 key={`${item.name}-${index}`}

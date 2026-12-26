@@ -13,6 +13,8 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
   const [diet, setDiet] = useState<UserProfile["diet"]>("veg");
   const [city, setCity] = useState("Mumbai");
   const [address, setAddress] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
   const [budget, setBudget] = useState(500);
   const [allergens, setAllergens] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -37,22 +39,57 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
     setError("");
 
+    const hasLatitude = latitude.trim() !== "";
+    const hasLongitude = longitude.trim() !== "";
+
+    if (hasLatitude !== hasLongitude) {
+      setError("Please enter both latitude and longitude, or leave both blank.");
+      return;
+    }
+
+    const parsedLatitude = hasLatitude ? Number(latitude) : undefined;
+    const parsedLongitude = hasLongitude ? Number(longitude) : undefined;
+
+    if (
+      (parsedLatitude !== undefined &&
+        (!Number.isFinite(parsedLatitude) ||
+          parsedLatitude < -90 ||
+          parsedLatitude > 90)) ||
+      (parsedLongitude !== undefined &&
+        (!Number.isFinite(parsedLongitude) ||
+          parsedLongitude < -180 ||
+          parsedLongitude > 180))
+    ) {
+      setError("Please enter valid geographic coordinates.");
+      return;
+    }
+
+    if (!city.trim() || !address.trim() || budget <= 0) {
+      setError("Please complete all required profile fields.");
+      return;
+    }
+
+    setLoading(true);
+
     try {
-      const profile: UserProfile = {
+      const profile = {
         diet,
         allergens,
         city: city.trim(),
         budget,
         address: address.trim(),
+        latitude: parsedLatitude,
+        longitude: parsedLongitude,
       };
 
       await createUserSession(profile);
       onSuccess();
     } catch (err) {
-      setError("Unable to create your session. Check your backend connection.");
+      setError(
+        "Unable to create your session. Check your backend connection."
+      );
       console.error(err);
     } finally {
       setLoading(false);
@@ -101,6 +138,45 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
           />
         </div>
 
+        <div className="space-y-3">
+          <div>
+            <label className="mb-2 block text-sm font-medium">
+              Delivery latitude (optional)
+            </label>
+            <input
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              value={latitude}
+              onChange={(e) => setLatitude(e.target.value)}
+              className="w-full rounded-lg border p-3"
+              placeholder="Example: 19.0760"
+            />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium">
+              Delivery longitude (optional)
+            </label>
+            <input
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              value={longitude}
+              onChange={(e) => setLongitude(e.target.value)}
+              className="w-full rounded-lg border p-3"
+              placeholder="Example: 72.8777"
+            />
+          </div>
+
+          <p className="text-xs text-slate-500">
+            Enter both coordinates to enable distance-based delivery
+            estimates. You can leave both blank for now.
+          </p>
+        </div>
+
         <div>
           <label className="mb-2 block text-sm font-medium">
             Dietary preference
@@ -126,7 +202,10 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
 
           <div className="grid grid-cols-2 gap-3">
             {availableAllergens.map((allergen) => (
-              <label key={allergen} className="flex items-center gap-2 text-sm">
+              <label
+                key={allergen}
+                className="flex items-center gap-2 text-sm"
+              >
                 <input
                   type="checkbox"
                   checked={allergens.includes(allergen)}

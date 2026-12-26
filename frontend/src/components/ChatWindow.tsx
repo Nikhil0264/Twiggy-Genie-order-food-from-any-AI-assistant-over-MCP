@@ -5,11 +5,12 @@ import {
   LoaderCircle,
   Wrench,
 } from "lucide-react";
+
 import OrderTracking from "./OrderTracking";
 import OrderPreview from "./OrderPreview";
 import ChatInput from "./ChatInput";
-import Header from "./Header";
 import OrderLookup from "./OrderLookup";
+
 import {
   sendChatMessage,
   type ToolActivity,
@@ -40,20 +41,23 @@ function ChatWindow() {
 
   const [orderPreview, setOrderPreview] =
     useState<OrderPreviewData | null>(null);
+
   const [trackingOrderId, setTrackingOrderId] =
-  useState<string | null>(null);
+    useState<string | null>(null);
+
   const [activities, setActivities] = useState<ToolActivity[]>([]);
   const [loading, setLoading] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
 
   const { refreshCart } = useCart();
 
   const handleSend = async (content: string) => {
-    if (!content.trim() || loading) return;
+    if (!content.trim() || loading || placingOrder) return;
 
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: "user",
-      content,
+      content: content.trim(),
       timestamp: new Date(),
     };
 
@@ -90,11 +94,9 @@ function ChatWindow() {
         },
       ]);
 
-      try {
-        await refreshCart();
-      } catch (error) {
+      await refreshCart().catch((error) => {
         console.error("Cart refresh error:", error);
-      }
+      });
     } catch (error) {
       console.error("Chat error:", error);
 
@@ -114,36 +116,38 @@ function ChatWindow() {
   };
 
   const handleConfirmOrder = async (
-  extraConfirmation: boolean
-) => {
-    if (!orderPreview) return;
+    extraConfirmation: boolean
+  ) => {
+    if (!orderPreview || placingOrder || loading) return;
+
+    setPlacingOrder(true);
 
     try {
-      setLoading(true);
-
       const result = await placeOrder(
-  orderPreview.confirmationId,
-  extraConfirmation
-);
-      const newOrderId = result.order?.id;
+        orderPreview.confirmationId,
+        extraConfirmation
+      );
 
-if (newOrderId) {
-  setTrackingOrderId(newOrderId);
-}
+      const newOrderId = result.order?.id ?? result.id;
+
+      if (newOrderId) {
+        setTrackingOrderId(String(newOrderId));
+      }
+
       setOrderPreview(null);
 
-      await refreshCart();
+      await refreshCart().catch((error) => {
+        console.error("Cart refresh error:", error);
+      });
 
       setMessages((previous) => [
         ...previous,
         {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: `Your order has been placed successfully!\n\n${JSON.stringify(
-            result,
-            null,
-            2
-          )}`,
+          content: newOrderId
+            ? `Your order has been placed successfully! Your order ID is ${newOrderId}.`
+            : "Your order has been placed successfully!",
           timestamp: new Date(),
         },
       ]);
@@ -156,19 +160,17 @@ if (newOrderId) {
           id: crypto.randomUUID(),
           role: "assistant",
           content:
-            "I couldn't place your order. Your confirmation may have expired. Please request a fresh order preview.",
+            "I couldn't place your order. Your confirmation may have expired or the order may no longer be valid. Please request a fresh order preview.",
           timestamp: new Date(),
         },
       ]);
     } finally {
-      setLoading(false);
+      setPlacingOrder(false);
     }
   };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Header />
-
       <div className="flex-1 space-y-4 overflow-y-auto p-5">
         {messages.map((message) => (
           <div
@@ -193,21 +195,25 @@ if (newOrderId) {
 
         {orderPreview && (
           <OrderPreview
+            key={orderPreview.confirmationId}
             preview={orderPreview}
             onConfirm={handleConfirmOrder}
-            onCancel={() => setOrderPreview(null)}
+            onCancel={() => {
+              if (!placingOrder) {
+                setOrderPreview(null);
+              }
+            }}
           />
         )}
-        <OrderLookup
-  onTrack={(orderId) => setTrackingOrderId(orderId)}
-/>
 
-{trackingOrderId && (
-  <OrderTracking orderId={trackingOrderId} />
-)}
+        <OrderLookup
+          onTrack={(orderId) => setTrackingOrderId(orderId)}
+        />
+
         {trackingOrderId && (
-  <OrderTracking orderId={trackingOrderId} />
-)}
+          <OrderTracking orderId={trackingOrderId} />
+        )}
+
         {activities.length > 0 && (
           <div className="max-w-[80%] space-y-2 rounded-xl border border-slate-200 bg-white p-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
@@ -242,16 +248,19 @@ if (newOrderId) {
           </div>
         )}
 
-        {loading && (
-          <div className="text-sm text-slate-500">
-            Twiggy Genie is thinking...
+        {(loading || placingOrder) && (
+          <div className="flex items-center gap-2 text-sm text-slate-500">
+            <LoaderCircle size={16} className="animate-spin" />
+            {placingOrder
+              ? "Placing your order..."
+              : "Twiggy Genie is thinking..."}
           </div>
         )}
       </div>
 
       <ChatInput
         onSend={handleSend}
-        disabled={loading}
+        disabled={loading || placingOrder}
       />
     </div>
   );
