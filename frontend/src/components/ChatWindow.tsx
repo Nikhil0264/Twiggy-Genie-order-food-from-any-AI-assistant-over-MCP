@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   LoaderCircle,
@@ -28,16 +28,39 @@ function formatToolName(name: string) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function ChatWindow() {
-  const [messages, setMessages] = useState<Message[]>([
-    {
+type ChatWindowProps = {
+  initialPrompt?: { id: number; text: string } | null;
+  onInitialPromptConsumed?: () => void;
+};
+
+function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindowProps) {
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try {
+      const saved = localStorage.getItem("twiggy_chat_history");
+      if (saved) {
+        const parsed = JSON.parse(saved) as Array<Omit<Message, "timestamp"> & { timestamp: string | Date }>;
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((message) =>
+              message &&
+              typeof message.id === "string" &&
+              (message.role === "user" || message.role === "assistant") &&
+              typeof message.content === "string"
+            )
+            .map((message) => ({ ...message, timestamp: new Date(message.timestamp) }));
+        }
+      }
+    } catch (error) {
+      console.warn("Could not restore chat history:", error);
+    }
+
+    return [{
       id: "welcome",
       role: "assistant",
-      content:
-        "Hello! I'm Twiggy Genie. What would you like to eat today?",
+      content: "Hello! I'm Twiggy Genie. What would you like to eat today?",
       timestamp: new Date(),
-    },
-  ]);
+    }];
+  });
 
   const [orderPreview, setOrderPreview] =
     useState<OrderPreviewData | null>(null);
@@ -48,6 +71,14 @@ function ChatWindow() {
   const [activities, setActivities] = useState<ToolActivity[]>([]);
   const [loading, setLoading] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("twiggy_chat_history", JSON.stringify(messages));
+    } catch (error) {
+      console.warn("Could not save chat history:", error);
+    }
+  }, [messages]);
 
   const { refreshCart } = useCart();
 
@@ -114,6 +145,15 @@ function ChatWindow() {
       setLoading(false);
     }
   };
+
+  const processedPromptId = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!initialPrompt || processedPromptId.current === initialPrompt.id) return;
+    processedPromptId.current = initialPrompt.id;
+    void handleSend(initialPrompt.text);
+    onInitialPromptConsumed?.();
+  }, [initialPrompt, onInitialPromptConsumed]);
 
   const handleConfirmOrder = async (
     extraConfirmation: boolean
