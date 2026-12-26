@@ -40,7 +40,8 @@ export type ToolActivity = {
 export async function processUserMessage(
   userToken: string,
   conversation: ChatMessage[],
-  onToolActivity?: (activity: ToolActivity) => void
+  onToolActivity?: (activity: ToolActivity) => void,
+  onOrderPreview?: (preview: OrderPreviewData) => void
 ): Promise<string> {
   const client = await connectMCPServer(userToken);
 
@@ -94,17 +95,33 @@ export async function processUserMessage(
   status: "started",
 });
 
-const result = await executeMCPTool(
-  client,
-  toolName,
-  args
-);
+const result = await executeMCPTool(client, toolName, args);
 
-onToolActivity?.({
-  tool: toolName,
-  status: "completed",
-});
+if (toolName === "preview_order") {
+  try {
+    const mcpResult = JSON.parse(result);
 
+    let previewData = mcpResult.structuredContent;
+
+    if (!previewData && Array.isArray(mcpResult.content)) {
+      const textContent = mcpResult.content.find(
+        (item: { type?: string; text?: string }) => item.type === "text"
+      );
+
+      if (textContent?.text) {
+        previewData = JSON.parse(textContent.text);
+      }
+    }
+
+    if (previewData) {
+      onOrderPreview?.(previewData as OrderPreviewData);
+    }
+  } catch (error) {
+    console.error("Could not parse order preview:", error);
+  }
+}
+
+onToolActivity?.({ tool: toolName, status: "completed" });
         messages.push({
           role: "tool",
           tool_call_id: toolCall.id,
@@ -119,3 +136,16 @@ onToolActivity?.({
     await client.close();
   }
 }
+
+
+export type OrderPreviewData = {
+  confirmationId: string;
+  restaurant: string;
+  items: {
+    name: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
+  total: number;
+  budget: number;
+};

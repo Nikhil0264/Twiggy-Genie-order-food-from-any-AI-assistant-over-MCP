@@ -16,7 +16,13 @@ const dietMap = {
 // POST /api/eval/token
 router.post("/eval/token", async (req, res) => {
   try {
-    const { diet, allergens, city, budget = 500 } = req.body;
+    const {
+  diet,
+  allergens,
+  city,
+  budget = 500,
+  address,
+} = req.body;
 
     if (
       typeof diet !== "string" ||
@@ -24,7 +30,8 @@ router.post("/eval/token", async (req, res) => {
       !Array.isArray(allergens) ||
       !allergens.every((item) => typeof item === "string") ||
       typeof city !== "string" ||
-      !city.trim() ||
+      !city.trim() || (address !== undefined &&
+  (typeof address !== "string" || !address.trim())) ||
       typeof budget !== "number" ||
       !Number.isFinite(budget) ||
       budget <= 0

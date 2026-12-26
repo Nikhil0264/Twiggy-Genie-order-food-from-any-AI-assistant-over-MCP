@@ -15,7 +15,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
   try {
     const user = req.user!;
 
-    // Fetch user's cart with dish and restaurant details
     const cart = await prisma.cart.findUnique({
       where: { userId: user.id },
       include: {
@@ -31,7 +30,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
       },
     });
 
-    // Check whether cart is empty
     if (!cart || cart.items.length === 0) {
       return res.status(400).json({
         success: false,
@@ -53,7 +51,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
 
     const restaurant = cart.items[0].dish.restaurant;
 
-    // Check restaurant availability
     if (!restaurant.isOpen || !restaurant.isActive) {
       return res.status(400).json({
         success: false,
@@ -61,7 +58,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       });
     }
 
-    // Validate dishes and dietary restrictions
+    // Validate dishes, dietary restrictions and allergens
     for (const item of cart.items) {
       const dish = item.dish;
 
@@ -72,7 +69,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
         });
       }
 
-      // Allergen validation
       const dishAllergens = dish.allergens.map((a) => a.toLowerCase());
       const userAllergens = user.allergens.map((a) => a.toLowerCase());
 
@@ -87,7 +83,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
         });
       }
 
-      // Vegetarian validation
       if (user.diet === "VEG" && !dish.isVeg) {
         return res.status(400).json({
           success: false,
@@ -95,7 +90,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
         });
       }
 
-      // Jain validation
       if (user.diet === "JAIN" && (!dish.isVeg || !dish.isJain)) {
         return res.status(400).json({
           success: false,
@@ -103,7 +97,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
         });
       }
 
-      // Eggetarian validation
       if (user.diet === "EGGETARIAN" && !dish.isVeg) {
         return res.status(400).json({
           success: false,
@@ -112,14 +105,13 @@ router.post("/preview", async (req: AuthRequest, res) => {
       }
     }
 
-    // Calculate total price
+    // Calculate total
     const total = cart.items.reduce(
       (sum, item) =>
         sum + Number(item.dish.price) * item.quantity,
       0
     );
 
-    // Check user budget
     if (total > Number(user.budget)) {
       return res.status(400).json({
         success: false,
@@ -129,7 +121,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       });
     }
 
-    // Create a consistent cart snapshot
+    // Create cart snapshot
     const cartSnapshot = cart.items
       .map((item) => ({
         dishId: item.dishId,
@@ -140,7 +132,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
 
     const cartHash = JSON.stringify(cartSnapshot);
 
-    // Generate order confirmation with 5-minute expiry
+    // Create confirmation with 5-minute expiry
     const confirmation = await prisma.orderConfirmation.create({
       data: {
         id: randomUUID(),
@@ -150,7 +142,6 @@ router.post("/preview", async (req: AuthRequest, res) => {
       },
     });
 
-    // Return order preview
     return res.status(200).json({
       success: true,
       message: "Please review your order before confirming",
@@ -168,7 +159,9 @@ router.post("/preview", async (req: AuthRequest, res) => {
 
       total,
       budget: Number(user.budget),
+      deliveryAddress: user.address,
       requiresExplicitConfirmation: true,
+      requiresExtraConfirmation: total > 2000,
     });
   } catch (error) {
     console.error("Order preview error:", error);
@@ -187,10 +180,13 @@ router.post("/place", async (req: AuthRequest, res) => {
   try {
     const user = req.user!;
 
-    // Safely read request body
-    const { confirmationId, confirm } = req.body ?? {};
+    const {
+      confirmationId,
+      confirm,
+      extraConfirmation,
+    } = req.body ?? {};
 
-    // Require explicit user confirmation
+    // Require explicit confirmation
     if (
       typeof confirmationId !== "string" ||
       !confirmationId.trim() ||
@@ -203,7 +199,6 @@ router.post("/place", async (req: AuthRequest, res) => {
       });
     }
 
-    // Execute order placement in a database transaction
     const result = await prisma.$transaction(
       async (tx) => {
         const now = new Date();
@@ -246,7 +241,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("EMPTY_CART");
         }
 
-        // 3. Recreate cart snapshot
+        // 3. Validate cart snapshot
         const snapshot = cart.items
           .map((item) => ({
             dishId: item.dishId,
@@ -255,7 +250,6 @@ router.post("/place", async (req: AuthRequest, res) => {
           }))
           .sort((a, b) => a.dishId.localeCompare(b.dishId));
 
-        // Ensure cart has not changed since preview
         if (JSON.stringify(snapshot) !== confirmation.cartHash) {
           throw new Error("CART_CHANGED");
         }
@@ -275,7 +269,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("RESTAURANT_UNAVAILABLE");
         }
 
-        // 5. Revalidate every dish
+        // 5. Revalidate dishes, diet and allergens
         for (const item of cart.items) {
           const dish = item.dish;
 
@@ -283,7 +277,6 @@ router.post("/place", async (req: AuthRequest, res) => {
             throw new Error("DISH_UNAVAILABLE");
           }
 
-          // Dietary validation
           if (user.diet === "VEG" && !dish.isVeg) {
             throw new Error("DIET_VIOLATION");
           }
@@ -296,7 +289,6 @@ router.post("/place", async (req: AuthRequest, res) => {
             throw new Error("DIET_VIOLATION");
           }
 
-          // Allergen validation
           const dishAllergens = dish.allergens.map((a) => a.toLowerCase());
           const userAllergens = user.allergens.map((a) => a.toLowerCase());
 
@@ -312,9 +304,14 @@ router.post("/place", async (req: AuthRequest, res) => {
           0
         );
 
-        // Check budget again
+        // Recheck budget
         if (total > Number(user.budget)) {
           throw new Error("BUDGET_EXCEEDED");
+        }
+
+        // Additional confirmation above ₹2,000
+        if (total > 2000 && extraConfirmation !== true) {
+          throw new Error("EXTRA_CONFIRMATION_REQUIRED");
         }
 
         // 7. Atomically claim confirmation
@@ -336,12 +333,13 @@ router.post("/place", async (req: AuthRequest, res) => {
           throw new Error("INVALID_CONFIRMATION");
         }
 
-        // 8. Create order
+        // 8. Create order with delivery address snapshot
         const order = await tx.order.create({
           data: {
             userId: user.id,
             total,
             status: "PLACED",
+            deliveryAddress: user.address,
             confirmationId: confirmation.id,
 
             items: {
@@ -358,14 +356,13 @@ router.post("/place", async (req: AuthRequest, res) => {
           },
         });
 
-        // 9. Clear cart after successful order creation
+        // 9. Clear cart
         await tx.cartItem.deleteMany({
           where: {
             cartId: cart.id,
           },
         });
 
-        // Return created order from transaction
         return order;
       },
       {
@@ -373,9 +370,6 @@ router.post("/place", async (req: AuthRequest, res) => {
         timeout: 20000,
       }
     );
-
-    // IMPORTANT: Use result here, not order.
-    // order is scoped inside the transaction callback.
 
     return res.status(201).json({
       success: true,
@@ -413,6 +407,9 @@ router.post("/place", async (req: AuthRequest, res) => {
 
       BUDGET_EXCEEDED:
         "Order exceeds your budget",
+
+      EXTRA_CONFIRMATION_REQUIRED:
+        "Your order exceeds ₹2,000. Additional confirmation is required.",
     };
 
     if (errors[message]) {
@@ -431,8 +428,9 @@ router.post("/place", async (req: AuthRequest, res) => {
   }
 });
 
-
-// Track an order belonging to the authenticated user
+// ============================================
+// GET /api/orders/:orderId/track
+// ============================================
 router.get("/:orderId/track", async (req: AuthRequest, res) => {
   try {
     const { orderId } = req.params;
@@ -467,11 +465,14 @@ router.get("/:orderId/track", async (req: AuthRequest, res) => {
         id: order.id,
         status: order.status,
         total: Number(order.total),
+        deliveryAddress: order.deliveryAddress,
+
         items: order.items.map((item) => ({
           name: item.dishName,
           quantity: item.quantity,
           price: Number(item.price),
         })),
+
         placedAt: order.createdAt,
         lastUpdated: order.updatedAt,
       },
@@ -486,8 +487,9 @@ router.get("/:orderId/track", async (req: AuthRequest, res) => {
   }
 });
 
-
-
+// ============================================
+// POST /api/orders/:orderId/cancel
+// ============================================
 router.post("/:orderId/cancel", async (req: AuthRequest, res) => {
   try {
     const { orderId } = req.params;
@@ -545,6 +547,5 @@ router.post("/:orderId/cancel", async (req: AuthRequest, res) => {
     });
   }
 });
-
 
 export default router;

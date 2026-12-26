@@ -6,6 +6,7 @@ export type UserProfile = {
   allergens: string[];
   city: string;
   budget: number;
+  address: string;
 };
 
 export async function createUserSession(profile: UserProfile) {

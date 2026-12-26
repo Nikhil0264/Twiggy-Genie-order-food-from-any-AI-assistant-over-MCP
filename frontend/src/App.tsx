@@ -1,15 +1,20 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
 import Sidebar from "./components/Sidebar";
 import ChatWindow from "./components/ChatWindow";
 import CartPanel from "./components/CartPanel";
+import Header from "./components/Header";
 import UserSetup from "./components/UserSetup";
-import { isAuthenticated } from "./services/auth";
 
-import { useEffect } from "react";
+import { isAuthenticated, logoutUser } from "./services/auth";
 import { CartProvider, useCart } from "./context/CartContext";
 
-function AuthenticatedApp() {
+function AuthenticatedApp({
+  onLogout,
+}: {
+  onLogout: () => void;
+}) {
   const { refreshCart } = useCart();
 
   useEffect(() => {
@@ -21,17 +26,26 @@ function AuthenticatedApp() {
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50">
       <Sidebar />
+
       <main className="flex min-w-0 flex-1 flex-col">
+        <Header onLogout={onLogout} />
         <ChatWindow />
       </main>
+
       <CartPanel />
     </div>
   );
 }
 
-
 function App() {
-  const [authenticated, setAuthenticated] = useState(isAuthenticated());
+  const [authenticated, setAuthenticated] = useState(
+    isAuthenticated()
+  );
+
+  const handleLogout = () => {
+    logoutUser();
+    setAuthenticated(false);
+  };
 
   if (!authenticated) {
     return (
@@ -40,10 +54,10 @@ function App() {
   }
 
   return (
-  <CartProvider>
-    <AuthenticatedApp />
-  </CartProvider>
-);
+    <CartProvider>
+      <AuthenticatedApp onLogout={handleLogout} />
+    </CartProvider>
+  );
 }
 
 export default App;

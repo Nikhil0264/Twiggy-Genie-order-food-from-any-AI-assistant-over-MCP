@@ -12,6 +12,7 @@ type UserSetupProps = {
 export default function UserSetup({ onSuccess }: UserSetupProps) {
   const [diet, setDiet] = useState<UserProfile["diet"]>("veg");
   const [city, setCity] = useState("Mumbai");
+  const [address, setAddress] = useState("");
   const [budget, setBudget] = useState(500);
   const [allergens, setAllergens] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -45,6 +46,7 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
         allergens,
         city: city.trim(),
         budget,
+        address: address.trim(),
       };
 
       await createUserSession(profile);
@@ -82,6 +84,20 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
             onChange={(e) => setCity(e.target.value)}
             className="w-full rounded-lg border p-3"
             placeholder="Enter your city"
+          />
+        </div>
+
+        <div>
+          <label className="mb-2 block text-sm font-medium">
+            Delivery address
+          </label>
+          <textarea
+            required
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            className="w-full rounded-lg border p-3"
+            placeholder="Flat, building, street, area and landmark"
+            rows={3}
           />
         </div>
 
@@ -143,7 +159,12 @@ export default function UserSetup({ onSuccess }: UserSetupProps) {
 
         <button
           type="submit"
-          disabled={loading || !city.trim() || budget <= 0}
+          disabled={
+            loading ||
+            !city.trim() ||
+            !address.trim() ||
+            budget <= 0
+          }
           className="w-full rounded-xl bg-orange-500 p-3 font-semibold text-white hover:bg-orange-600 disabled:opacity-50"
         >
           {loading ? "Creating session..." : "Start ordering"}

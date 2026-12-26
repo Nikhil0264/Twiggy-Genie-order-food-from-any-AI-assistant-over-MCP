@@ -1,18 +1,30 @@
 
 import { useState } from "react";
-import { CheckCircle2, LoaderCircle, Wrench } from "lucide-react";
-
-import { sendChatMessage, type ToolActivity } from "../services/chat";
-import type { Message } from "../types";
-
+import {
+  CheckCircle2,
+  LoaderCircle,
+  Wrench,
+} from "lucide-react";
+import OrderTracking from "./OrderTracking";
+import OrderPreview from "./OrderPreview";
 import ChatInput from "./ChatInput";
 import Header from "./Header";
+import OrderLookup from "./OrderLookup";
+import {
+  sendChatMessage,
+  type ToolActivity,
+  type OrderPreviewData,
+} from "../services/chat";
+
+import { placeOrder } from "../services/orders";
+import type { Message } from "../types";
+
 import { useCart } from "../context/CartContext";
 
 function formatToolName(name: string) {
-  return name.replaceAll("_", " ").replace(/\b\w/g, (letter) =>
-    letter.toUpperCase()
-  );
+  return name
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function ChatWindow() {
@@ -26,12 +38,18 @@ function ChatWindow() {
     },
   ]);
 
+  const [orderPreview, setOrderPreview] =
+    useState<OrderPreviewData | null>(null);
+  const [trackingOrderId, setTrackingOrderId] =
+  useState<string | null>(null);
   const [activities, setActivities] = useState<ToolActivity[]>([]);
   const [loading, setLoading] = useState(false);
 
   const { refreshCart } = useCart();
 
   const handleSend = async (content: string) => {
+    if (!content.trim() || loading) return;
+
     const userMessage: Message = {
       id: crypto.randomUUID(),
       role: "user",
@@ -50,10 +68,17 @@ function ChatWindow() {
         updatedMessages.map((message) => ({
           role: message.role,
           content: message.content,
-        }))
+        })),
+        (activity) => {
+          setActivities((previous) => [
+            ...previous,
+            activity,
+          ]);
+        },
+        (preview) => {
+          setOrderPreview(preview);
+        }
       );
-
-      setActivities(response.activities);
 
       setMessages((previous) => [
         ...previous,
@@ -65,7 +90,11 @@ function ChatWindow() {
         },
       ]);
 
-      await refreshCart();
+      try {
+        await refreshCart();
+      } catch (error) {
+        console.error("Cart refresh error:", error);
+      }
     } catch (error) {
       console.error("Chat error:", error);
 
@@ -76,6 +105,58 @@ function ChatWindow() {
           role: "assistant",
           content:
             "Sorry, I couldn't process that request. Please try again.",
+          timestamp: new Date(),
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmOrder = async (
+  extraConfirmation: boolean
+) => {
+    if (!orderPreview) return;
+
+    try {
+      setLoading(true);
+
+      const result = await placeOrder(
+  orderPreview.confirmationId,
+  extraConfirmation
+);
+      const newOrderId = result.order?.id;
+
+if (newOrderId) {
+  setTrackingOrderId(newOrderId);
+}
+      setOrderPreview(null);
+
+      await refreshCart();
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: `Your order has been placed successfully!\n\n${JSON.stringify(
+            result,
+            null,
+            2
+          )}`,
+          timestamp: new Date(),
+        },
+      ]);
+    } catch (error) {
+      console.error("Order placement failed:", error);
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content:
+            "I couldn't place your order. Your confirmation may have expired. Please request a fresh order preview.",
           timestamp: new Date(),
         },
       ]);
@@ -110,6 +191,23 @@ function ChatWindow() {
           </div>
         ))}
 
+        {orderPreview && (
+          <OrderPreview
+            preview={orderPreview}
+            onConfirm={handleConfirmOrder}
+            onCancel={() => setOrderPreview(null)}
+          />
+        )}
+        <OrderLookup
+  onTrack={(orderId) => setTrackingOrderId(orderId)}
+/>
+
+{trackingOrderId && (
+  <OrderTracking orderId={trackingOrderId} />
+)}
+        {trackingOrderId && (
+  <OrderTracking orderId={trackingOrderId} />
+)}
         {activities.length > 0 && (
           <div className="max-w-[80%] space-y-2 rounded-xl border border-slate-200 bg-white p-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
@@ -123,13 +221,21 @@ function ChatWindow() {
                 className="flex items-center gap-2 text-xs text-slate-600"
               >
                 {activity.status === "completed" ? (
-                  <CheckCircle2 size={14} className="text-green-600" />
+                  <CheckCircle2
+                    size={14}
+                    className="text-green-600"
+                  />
                 ) : (
-                  <LoaderCircle size={14} className="animate-spin" />
+                  <LoaderCircle
+                    size={14}
+                    className="animate-spin"
+                  />
                 )}
 
                 <span>
-                  {formatToolName(activity.tool)} — {activity.status}
+                  {formatToolName(activity.tool)}
+                  {" — "}
+                  {activity.status}
                 </span>
               </div>
             ))}
@@ -143,7 +249,10 @@ function ChatWindow() {
         )}
       </div>
 
-      <ChatInput onSend={handleSend} disabled={loading} />
+      <ChatInput
+        onSend={handleSend}
+        disabled={loading}
+      />
     </div>
   );
 }

@@ -132,7 +132,7 @@ model Order {
   id     String @id @default(uuid())
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Restrict)
-
+  deliveryAddress String?
   status         OrderStatus @default(PLACED)
   total          Decimal     @db.Decimal(10, 2)
   confirmationId String?     @unique
