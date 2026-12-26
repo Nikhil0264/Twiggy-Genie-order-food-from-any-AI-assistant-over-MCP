@@ -4,14 +4,14 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 
-import restaurantRouter from "./routes/restaurant.routes";
-import menuRoutes from "./routes/menu.routes";
-import cartRoutes from "./routes/cart.routes";
-import userRoutes from "./routes/user.routes";
-import orderRoutes from "./routes/order.routes";
-import aiRoutes from "./routes/ai.routes";
+import restaurantRouter from "./routes/restaurant.routes.js";
+import menuRoutes from "./routes/menu.routes.js";
+import cartRoutes from "./routes/cart.routes.js";
+import userRoutes from "./routes/user.routes.js";
+import orderRoutes from "./routes/order.routes.js";
+import aiRoutes from "./routes/ai.routes.js";
 
-import { startOrderSimulator } from "./services/orderSimulator";
+import { startOrderSimulator } from "./services/orderSimulator.js";
 
 const app = express();
 

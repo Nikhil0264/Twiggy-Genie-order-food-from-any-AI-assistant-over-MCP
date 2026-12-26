@@ -4,7 +4,7 @@ import { Router, type Request, type Response } from "express";
 import {
   processUserMessage,
   type OrderPreviewData,
-} from "../services/aiService.ts";
+} from "../services/aiService.js";
 
 import type {
   ChatCompletionMessageParam,

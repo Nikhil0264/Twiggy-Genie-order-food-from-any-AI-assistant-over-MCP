@@ -1,7 +1,7 @@
 
 import { Router } from "express";
-import prisma from "../config/prisma";
-import { authenticate, AuthRequest } from "../middleware/auth";
+import prisma from "../config/prisma.js";
+import { authenticate, AuthRequest } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -245,7 +245,7 @@ router.delete("/item/:itemId", async (req: AuthRequest, res) => {
 
     const item = await prisma.cartItem.findFirst({
       where: {
-        id: req.params.itemId,
+        id: String(req.params.itemId),
         cart: { userId: user.id },
       },
     });

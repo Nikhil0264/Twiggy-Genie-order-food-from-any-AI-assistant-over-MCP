@@ -1,5 +1,5 @@
 
-import prisma from "../config/prisma.ts";
+import prisma from "../config/prisma.js";
 
 const transitions = [
   { from: "PLACED" as const, to: "ACCEPTED" as const },

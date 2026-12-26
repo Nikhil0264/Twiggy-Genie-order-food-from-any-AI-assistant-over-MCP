@@ -1,13 +1,13 @@
 
 import {
   groq,
-} from "./groqService.ts";
+} from "./groqServices.js";
 
-import { connectMCPServer } from "./mcpClient.ts";
+import { connectMCPServer } from "./mcpClient.js";
 import {
   getMCPTools,
   executeMCPTool,
-} from "./mcpTools.ts";
+} from "./mcpTools.js";
 
 import type {
   ChatCompletionMessageParam,
@@ -134,11 +134,11 @@ export async function processUserMessage(
     // Only expose safe tools to Groq.
     const tools = availableTools.filter(
       (tool) =>
-        tool.function.name !== "place_order"
+        tool.function?.name !== undefined && tool.function.name !== "place_order"
     );
 
     const allowedToolNames = new Set(
-      tools.map((tool) => tool.function.name)
+      tools.map((tool) => tool.function!.name)
     );
 
     const messages: ChatCompletionMessageParam[] = [

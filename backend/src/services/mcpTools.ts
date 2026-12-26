@@ -27,26 +27,32 @@ export async function executeMCPTool(
       name: toolName,
       arguments: args,
     });
+    const content = Array.isArray(result.content) ? result.content : [];
+    const textContent = content
+      .flatMap((item) => {
+        if (
+          typeof item === "object" &&
+          item !== null &&
+          "type" in item &&
+          item.type === "text" &&
+          "text" in item &&
+          typeof item.text === "string"
+        ) {
+          return [item.text];
+        }
+        return [];
+      })
+      .join("\n");
 
     if (result.isError) {
-      const errorContent = result.content
-        .filter((item) => item.type === "text")
-        .map((item) => item.text)
-        .join("\n");
-
       throw new Error(
-        errorContent || `MCP tool failed: ${toolName}`
+        textContent || `MCP tool failed: ${toolName}`
       );
     }
 
     if (result.structuredContent) {
       return JSON.stringify(result.structuredContent);
     }
-
-    const textContent = result.content
-      .filter((item) => item.type === "text")
-      .map((item) => item.text)
-      .join("\n");
 
     return textContent || JSON.stringify(result);
   } catch (error) {

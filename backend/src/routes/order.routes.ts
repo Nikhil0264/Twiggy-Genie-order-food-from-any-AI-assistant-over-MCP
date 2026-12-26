@@ -1,9 +1,9 @@
 
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
-import prisma from "../config/prisma";
-import { authenticate, AuthRequest } from "../middleware/auth";
-import { calculateEstimatedDeliveryMinutes } from "../services/deliveryEta";
+import prisma from "../config/prisma.js";
+import { authenticate, AuthRequest } from "../middleware/auth.js";
+import { calculateEstimatedDeliveryMinutes } from "../services/deliveryEta.js";
 
 const router = Router();
 
@@ -485,7 +485,7 @@ router.post("/place", async (req: AuthRequest, res) => {
 // ============================================
 router.get("/:orderId/track", async (req: AuthRequest, res) => {
   try {
-    const { orderId } = req.params;
+    const orderId = String(req.params.orderId);
     const userId = req.user!.id;
 
     const order = await prisma.order.findFirst({
@@ -545,7 +545,7 @@ router.get("/:orderId/track", async (req: AuthRequest, res) => {
 // ============================================
 router.post("/:orderId/cancel", async (req: AuthRequest, res) => {
   try {
-    const { orderId } = req.params;
+    const orderId = String(req.params.orderId);
     const userId = req.user!.id;
 
     const result = await prisma.order.updateMany({

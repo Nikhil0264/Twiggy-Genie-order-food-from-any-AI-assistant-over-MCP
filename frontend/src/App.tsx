@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import ChatWindow from "./components/ChatWindow";
 import CartPanel from "./components/CartPanel";
-// import Header from "./components/Header";
+import Header from "./components/Header";
 import UserSetup from "./components/UserSetup";
 
 import {
@@ -35,7 +35,7 @@ function AuthenticatedApp({
       <Sidebar />
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {/* <Header onLogout={onLogout} /> */}
+        <Header onLogout={onLogout} />
         <ChatWindow />
       </main>
 
