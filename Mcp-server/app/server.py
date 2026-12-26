@@ -33,7 +33,7 @@ mcp = FastMCP(
         "the exact previewed order. "
         "Never invent or reuse expired confirmation IDs."
     ),
-    host=os.getenv("MCP_HOST", "127.0.0.1"),
+    host=os.getenv("MCP_HOST", "0.0.0.0"),
     port=int(os.getenv("MCP_PORT", "8000")),
 )
 
@@ -60,10 +60,15 @@ async def verify_authentication(ctx: Context) -> dict:
 async def search_restaurants(
     city: str,
     cuisine: str = "",
+    veg_only: bool | None = None,
+    max_price: float | None = None,
+    min_rating: float | None = None,
+    max_eta_minutes: int | None = None,
+    spice_level: int | None = None,
     ctx: Context = None,
 ) -> dict:
-    """Search restaurants by city and optional cuisine."""
-    return await search_restaurants_tool(city, cuisine, ctx)
+    """Search safe dishes by city, cuisine, price, rating, ETA and spice."""
+    return await search_restaurants_tool(city, cuisine, ctx, veg_only, max_price, min_rating, max_eta_minutes, spice_level)
 
 
 @mcp.tool()

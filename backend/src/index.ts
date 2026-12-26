@@ -34,7 +34,7 @@ if (!FRONTEND_URL) {
 app.use(
   cors({
     origin: FRONTEND_URL,
-    methods: ["GET", "POST", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "DELETE", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );

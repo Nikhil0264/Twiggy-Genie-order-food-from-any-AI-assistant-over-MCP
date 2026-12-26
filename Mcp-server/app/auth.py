@@ -12,6 +12,8 @@ BACKEND_URL = os.getenv(
 def get_user_token(ctx: Context) -> str:
     """Read the user's Bearer token from the MCP HTTP request."""
 
+    if ctx is None:
+        raise ValueError("Authentication context is required")
     request_context = ctx.request_context
 
     if request_context is None or request_context.request is None:

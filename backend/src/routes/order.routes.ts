@@ -166,7 +166,7 @@ router.post("/preview", async (req: AuthRequest, res) => {
       }))
       .sort((a, b) => a.dishId.localeCompare(b.dishId));
 
-    const cartHash = JSON.stringify(cartSnapshot);
+    const cartHash = JSON.stringify({items:cartSnapshot,address:user.address,latitude:user.latitude,longitude:user.longitude});
 
     // Confirmation expires after five minutes.
     const confirmation = await prisma.orderConfirmation.create({
@@ -299,7 +299,7 @@ router.post("/place", async (req: AuthRequest, res) => {
           }))
           .sort((a, b) => a.dishId.localeCompare(b.dishId));
 
-        if (JSON.stringify(snapshot) !== confirmation.cartHash) {
+        if (JSON.stringify({items:snapshot,address:user.address,latitude:user.latitude,longitude:user.longitude}) !== confirmation.cartHash) {
           throw new Error("CART_CHANGED");
         }
 

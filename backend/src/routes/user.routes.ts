@@ -165,10 +165,7 @@ router.post("/eval/token", limitSessionCreation, async (req, res) => {
       },
     });
 
-    return res.status(201).json({
-      success: true,
-      token: user.token,
-    });
+    return res.status(201).json({ token: user.token });
   } catch (error) {
     console.error(
       "Create user session error:",

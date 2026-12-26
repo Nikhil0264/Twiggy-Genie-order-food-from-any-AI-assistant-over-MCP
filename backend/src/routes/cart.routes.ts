@@ -138,6 +138,7 @@ router.post("/add", async (req: AuthRequest, res) => {
       include: { dish: true },
     });
 
+    if(currentItems.some(i=>i.dish.restaurantId!==dish.restaurantId))return res.status(409).json({success:false,message:"Clear the cart before ordering from another restaurant"});
     const currentTotal = currentItems.reduce(
       (sum, item) =>
         sum + Number(item.dish.price) * item.quantity,
@@ -275,4 +276,19 @@ router.delete("/item/:itemId", async (req: AuthRequest, res) => {
   }
 });
 
+router.patch("/item/:itemId", async (req:AuthRequest,res)=>{
+ const quantity=req.body?.quantity;
+ if(!Number.isSafeInteger(quantity)||quantity<1||quantity>99)return res.status(400).json({message:"Quantity must be 1–99"});
+ const item=await prisma.cartItem.findFirst({where:{id:String(req.params.itemId),cart:{userId:req.user!.id}},include:{cart:{include:{items:{include:{dish:true}}}}}});
+ if(!item)return res.status(404).json({message:"Cart item not found"});
+ const total=item.cart.items.reduce((sum,i)=>sum+Number(i.dish.price)*(i.id===item.id?quantity:i.quantity),0);
+ if(total>req.user!.budget)return res.status(400).json({message:"Budget exceeded"});
+ await prisma.cartItem.update({where:{id:item.id},data:{quantity}});
+ return res.json({success:true,total});
+});
+router.delete("/",async(req:AuthRequest,res)=>{
+ const cart=await prisma.cart.findUnique({where:{userId:req.user!.id}});
+ if(cart)await prisma.cartItem.deleteMany({where:{cartId:cart.id}});
+ return res.json({success:true});
+});
 export default router;
