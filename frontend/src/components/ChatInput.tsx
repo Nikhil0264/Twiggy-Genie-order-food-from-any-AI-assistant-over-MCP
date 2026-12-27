@@ -1,49 +1,56 @@
-
 import { useState } from "react";
-import { Send } from "lucide-react";
+import type { FormEvent, KeyboardEvent } from "react";
+import { ArrowUp, LoaderCircle } from "lucide-react";
 
-type ChatInputProps = {
+type Props = {
   onSend: (message: string) => void;
   disabled?: boolean;
 };
 
-export default function ChatInput({
-  onSend,
-  disabled = false,
-}: ChatInputProps) {
+export default function ChatInput({ onSend, disabled = false }: Props) {
   const [message, setMessage] = useState("");
 
-  function handleSend() {
-    const trimmed = message.trim();
-
-    if (!trimmed || disabled) return;
-
-    onSend(trimmed);
+  function sendMessage(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const text = message.trim();
+    if (!text || disabled) return;
+    onSend(text);
     setMessage("");
   }
 
-  return (
-    <div className="border-t bg-white p-4">
-      <div className="mx-auto flex max-w-3xl items-center gap-3 rounded-2xl border bg-slate-50 p-3">
-        <input
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleSend();
-          }}
-          disabled={disabled}
-          placeholder="Ask Twiggy Genie what you'd like to eat..."
-          className="flex-1 bg-transparent text-sm outline-none"
-        />
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage();
+    }
+  }
 
+  return (
+    <div className="chat-composer-wrap">
+      <form className="chat-composer" onSubmit={sendMessage}>
+        <label className="sr-only" htmlFor="genie-message">Message Genie</label>
+        <textarea
+          id="genie-message"
+          rows={1}
+          value={message}
+          onChange={(event) => setMessage(event.target.value)}
+          onKeyDown={handleKeyDown}
+          disabled={disabled}
+          placeholder="Tell Genie what you’re craving…"
+          aria-describedby="composer-hint"
+        />
         <button
-          onClick={handleSend}
+          type="submit"
+          className="composer-send"
           disabled={!message.trim() || disabled}
-          className="rounded-xl bg-orange-500 p-3 text-white hover:bg-orange-600 disabled:opacity-40"
+          aria-label="Send message"
         >
-          <Send size={18} />
+          {disabled ? <LoaderCircle size={19} className="spin" /> : <ArrowUp size={20} />}
         </button>
-      </div>
+      </form>
+      <p className="composer-hint" id="composer-hint">
+        {disabled ? "Genie is working on your request…" : "Enter to send · Shift + Enter for a new line"}
+      </p>
     </div>
   );
 }

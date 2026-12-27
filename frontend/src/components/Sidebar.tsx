@@ -1,4 +1,9 @@
-import { MessageSquare, Plus, Utensils, Settings } from "lucide-react";
+import {
+  MessageSquareText,
+  Plus,
+  Settings2,
+  Utensils,
+} from "lucide-react";
 
 export type AppSection = "assistant" | "restaurants" | "settings";
 
@@ -8,33 +13,65 @@ type Props = {
   onNewChat: () => void;
 };
 
+const navigation: Array<{
+  id: AppSection;
+  label: string;
+  icon: typeof MessageSquareText;
+}> = [
+  { id: "assistant", label: "Genie", icon: MessageSquareText },
+  { id: "restaurants", label: "Restaurants", icon: Utensils },
+  { id: "settings", label: "Preferences", icon: Settings2 },
+];
+
 export default function Sidebar({ activeSection, onNavigate, onNewChat }: Props) {
-  const navClass = (section: AppSection) =>
-    `flex w-full items-center gap-3 rounded-lg p-3 text-left transition-colors ${
-      activeSection === section
-        ? "bg-orange-50 text-orange-600"
-        : "text-slate-600 hover:bg-slate-100"
-    }`;
+  const navButton = (item: (typeof navigation)[number], mobile = false) => {
+    const Icon = item.icon;
+    const active = activeSection === item.id;
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={`nav-item${active ? " is-active" : ""}${mobile ? " nav-item--mobile" : ""}`}
+        onClick={() => onNavigate(item.id)}
+        aria-current={active ? "page" : undefined}
+      >
+        <Icon size={19} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
+        <span>{item.label}</span>
+      </button>
+    );
+  };
 
   return (
-    <aside className="hidden w-64 shrink-0 flex-col border-r bg-white p-4 md:flex">
-      <h1 className="mb-8 text-2xl font-bold text-orange-600">Twiggy Genie</h1>
-      <button type="button" onClick={onNewChat} className="mb-6 flex items-center gap-2 rounded-xl bg-orange-500 p-3 text-white hover:bg-orange-600">
-        <Plus size={18} /> New Chat
-      </button>
-      <p className="mb-3 text-xs font-semibold uppercase text-slate-400">Navigation</p>
-      <nav className="space-y-2">
-        <button type="button" onClick={() => onNavigate("assistant")} className={navClass("assistant")} aria-current={activeSection === "assistant" ? "page" : undefined}>
-          <MessageSquare size={18} /> AI Assistant
+    <>
+      <aside className="app-sidebar" aria-label="Main navigation">
+        <button type="button" className="brand-lockup" onClick={() => onNavigate("assistant")}>
+          <span className="brand-mark" aria-hidden="true"><Utensils size={20} /></span>
+          <span className="brand-name">twiggy<span>genie</span></span>
         </button>
-        <button type="button" onClick={() => onNavigate("restaurants")} className={navClass("restaurants")} aria-current={activeSection === "restaurants" ? "page" : undefined}>
-          <Utensils size={18} /> Restaurants
+
+        <button type="button" className="button button--primary sidebar-new-chat" onClick={onNewChat}>
+          <Plus size={18} aria-hidden="true" />
+          Start a new chat
         </button>
-        <button type="button" onClick={() => onNavigate("settings")} className={navClass("settings")} aria-current={activeSection === "settings" ? "page" : undefined}>
-          <Settings size={18} /> Settings
-        </button>
+
+        <div className="sidebar-section-label">Workspace</div>
+        <nav className="sidebar-navigation">
+          {navigation.map((item) => navButton(item))}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="sidebar-note-icon" aria-hidden="true"><Utensils size={16} /></div>
+          <div>
+            <p>Thoughtful food choices</p>
+            <span>Your preferences stay in view.</span>
+          </div>
+        </div>
+      </aside>
+
+      <nav className="mobile-navigation" aria-label="Mobile navigation">
+        {navigation.map((item) => navButton(item, true))}
       </nav>
-      <div className="mt-auto border-t pt-4 text-sm text-slate-500">Your personal food assistant</div>
-    </aside>
+    </>
   );
 }
