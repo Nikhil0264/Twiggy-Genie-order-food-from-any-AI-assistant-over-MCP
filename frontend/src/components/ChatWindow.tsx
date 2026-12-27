@@ -1,8 +1,11 @@
-
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  CheckCircle2,
+  AlertCircle,
+  Check,
+  CircleHelp,
   LoaderCircle,
+  RotateCcw,
+  Sparkles,
   Wrench,
 } from "lucide-react";
 
@@ -16,10 +19,8 @@ import {
   type ToolActivity,
   type OrderPreviewData,
 } from "../services/chat";
-
 import { placeOrder } from "../services/orders";
 import type { Message } from "../types";
-
 import { useCart } from "../context/useCart";
 
 function formatToolName(name: string) {
@@ -28,19 +29,35 @@ function formatToolName(name: string) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-type ChatWindowProps = {
+function readOrderId(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) return null;
+  const result = value as Record<string, unknown>;
+  if (typeof result.id === "string") return result.id;
+  if (typeof result.order === "object" && result.order !== null) {
+    const order = result.order as Record<string, unknown>;
+    if (typeof order.id === "string") return order.id;
+  }
+  return null;
+}
+
+type Props = {
   initialPrompt?: { id: number; text: string } | null;
   onInitialPromptConsumed?: () => void;
 };
 
-function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindowProps) {
+export default function ChatWindow({
+  initialPrompt = null,
+  onInitialPromptConsumed,
+}: Props) {
   const [messages, setMessages] = useState<Message[]>(() => {
     try {
       const saved = localStorage.getItem("twiggy_chat_history");
       if (saved) {
-        const parsed = JSON.parse(saved) as Array<Omit<Message, "timestamp"> & { timestamp: string | Date }>;
+        const parsed = JSON.parse(saved) as Array<
+          Omit<Message, "timestamp"> & { timestamp: string | Date }
+        >;
         if (Array.isArray(parsed)) {
-          return parsed
+          const restored = parsed
             .filter((message) =>
               message &&
               typeof message.id === "string" &&
@@ -48,6 +65,8 @@ function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindo
               typeof message.content === "string"
             )
             .map((message) => ({ ...message, timestamp: new Date(message.timestamp) }));
+
+          if (restored.length > 0) return restored;
         }
       }
     } catch (error) {
@@ -57,20 +76,19 @@ function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindo
     return [{
       id: "welcome",
       role: "assistant",
-      content: "Hello! I'm Twiggy Genie. What would you like to eat today?",
+      content: "Hi, I’m Genie. Tell me what you’re craving, and I’ll help you find an option that fits your preferences.",
       timestamp: new Date(),
     }];
   });
 
-  const [orderPreview, setOrderPreview] =
-    useState<OrderPreviewData | null>(null);
-
-  const [trackingOrderId, setTrackingOrderId] =
-    useState<string | null>(null);
-
+  const [orderPreview, setOrderPreview] = useState<OrderPreviewData | null>(null);
+  const [trackingOrderId, setTrackingOrderId] = useState<string | null>(null);
   const [activities, setActivities] = useState<ToolActivity[]>([]);
   const [loading, setLoading] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const [failedMessage, setFailedMessage] = useState("");
+  const { refreshCart } = useCart();
 
   useEffect(() => {
     try {
@@ -80,39 +98,36 @@ function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindo
     }
   }, [messages]);
 
-  const { refreshCart } = useCart();
+  const handleSend = useCallback(async (content: string, retry = false) => {
+    const text = content.trim();
+    if (!text || loading || placingOrder) return;
 
-  const handleSend = async (content: string) => {
-    if (!content.trim() || loading || placingOrder) return;
+    const transcript = retry
+      ? messages
+      : [
+          ...messages,
+          {
+            id: crypto.randomUUID(),
+            role: "user" as const,
+            content: text,
+            timestamp: new Date(),
+          },
+        ];
 
-    const userMessage: Message = {
-      id: crypto.randomUUID(),
-      role: "user",
-      content: content.trim(),
-      timestamp: new Date(),
-    };
-
-    const updatedMessages = [...messages, userMessage];
-
-    setMessages(updatedMessages);
+    if (!retry) setMessages(transcript);
     setActivities([]);
+    setRequestError("");
+    setFailedMessage("");
     setLoading(true);
 
     try {
       const response = await sendChatMessage(
-        updatedMessages.map((message) => ({
+        transcript.map((message) => ({
           role: message.role,
           content: message.content,
         })),
-        (activity) => {
-          setActivities((previous) => [
-            ...previous,
-            activity,
-          ]);
-        },
-        (preview) => {
-          setOrderPreview(preview);
-        }
+        (activity) => setActivities((previous) => [...previous, activity]),
+        (preview) => setOrderPreview(preview)
       );
 
       setMessages((previous) => [
@@ -130,50 +145,34 @@ function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindo
       });
     } catch (error) {
       console.error("Chat error:", error);
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content:
-            "Sorry, I couldn't process that request. Please try again.",
-          timestamp: new Date(),
-        },
-      ]);
+      setRequestError("Genie couldn’t complete that request. Check your connection and try again.");
+      setFailedMessage(text);
     } finally {
       setLoading(false);
     }
-  };
+  }, [loading, messages, placingOrder, refreshCart]);
 
   const processedPromptId = useRef<number | null>(null);
-
   useEffect(() => {
     if (!initialPrompt || processedPromptId.current === initialPrompt.id) return;
     processedPromptId.current = initialPrompt.id;
     void handleSend(initialPrompt.text);
     onInitialPromptConsumed?.();
-  }, [initialPrompt, onInitialPromptConsumed]);
+  }, [initialPrompt, handleSend, onInitialPromptConsumed]);
 
-  const handleConfirmOrder = async (
-    extraConfirmation: boolean
-  ) => {
+  const handleConfirmOrder = async (extraConfirmation: boolean) => {
     if (!orderPreview || placingOrder || loading) return;
 
     setPlacingOrder(true);
-
+    setRequestError("");
     try {
       const result = await placeOrder(
         orderPreview.confirmationId,
         extraConfirmation
       );
+      const orderId = readOrderId(result);
 
-      const newOrderId = result.order?.id ?? result.id;
-
-      if (newOrderId) {
-        setTrackingOrderId(String(newOrderId));
-      }
-
+      if (orderId) setTrackingOrderId(orderId);
       setOrderPreview(null);
 
       await refreshCart().catch((error) => {
@@ -185,125 +184,111 @@ function ChatWindow({ initialPrompt = null, onInitialPromptConsumed }: ChatWindo
         {
           id: crypto.randomUUID(),
           role: "assistant",
-          content: newOrderId
-            ? `Your order has been placed successfully! Your order ID is ${newOrderId}.`
-            : "Your order has been placed successfully!",
+          content: orderId
+            ? `Your order has been placed. Keep this order ID for tracking: ${orderId}`
+            : "Your order has been placed successfully.",
           timestamp: new Date(),
         },
       ]);
     } catch (error) {
       console.error("Order placement failed:", error);
-
-      setMessages((previous) => [
-        ...previous,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content:
-            "I couldn't place your order. Your confirmation may have expired or the order may no longer be valid. Please request a fresh order preview.",
-          timestamp: new Date(),
-        },
-      ]);
+      setRequestError("The order wasn’t placed. The preview may have expired or the cart may have changed. Ask Genie for a fresh preview before confirming.");
     } finally {
       setPlacingOrder(false);
     }
   };
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, activities, loading, placingOrder, orderPreview, requestError]);
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex-1 space-y-4 overflow-y-auto p-5">
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={`flex ${
-              message.role === "user"
-                ? "justify-end"
-                : "justify-start"
-            }`}
-          >
-            <div
-              className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm ${
-                message.role === "user"
-                  ? "bg-orange-500 text-white"
-                  : "bg-white text-slate-800 shadow-sm"
-              }`}
+    <section className="chat-layout" aria-label="Chat with Genie">
+      <div className="chat-scroll" ref={scrollRef}>
+        <div className="chat-feed" role="log" aria-live="polite" aria-relevant="additions text">
+          <div className="chat-context-line">
+            <span><Sparkles size={15} aria-hidden="true" /> Genie assistant</span>
+            <span>Food choices, made personal</span>
+          </div>
+
+          {messages.map((message) => (
+            <article
+              key={message.id}
+              className={`chat-message chat-message--${message.role}`}
             >
-              {message.content}
-            </div>
-          </div>
-        ))}
-
-        {orderPreview && (
-          <OrderPreview
-            key={orderPreview.confirmationId}
-            preview={orderPreview}
-            onConfirm={handleConfirmOrder}
-            onCancel={() => {
-              if (!placingOrder) {
-                setOrderPreview(null);
-              }
-            }}
-          />
-        )}
-
-        <OrderLookup
-          onTrack={(orderId) => setTrackingOrderId(orderId)}
-        />
-
-        {trackingOrderId && (
-          <OrderTracking orderId={trackingOrderId} />
-        )}
-
-        {activities.length > 0 && (
-          <div className="max-w-[80%] space-y-2 rounded-xl border border-slate-200 bg-white p-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-              <Wrench size={14} />
-              AI tool activity
-            </div>
-
-            {activities.map((activity, index) => (
-              <div
-                key={`${activity.tool}-${index}`}
-                className="flex items-center gap-2 text-xs text-slate-600"
-              >
-                {activity.status === "completed" ? (
-                  <CheckCircle2
-                    size={14}
-                    className="text-green-600"
-                  />
-                ) : (
-                  <LoaderCircle
-                    size={14}
-                    className="animate-spin"
-                  />
-                )}
-
-                <span>
-                  {formatToolName(activity.tool)}
-                  {" — "}
-                  {activity.status}
-                </span>
+              {message.role === "assistant" && (
+                <span className="chat-avatar" aria-hidden="true"><Sparkles size={16} /></span>
+              )}
+              <div className="chat-message__content">
+                <div className="chat-bubble">{message.content}</div>
               </div>
-            ))}
-          </div>
-        )}
+            </article>
+          ))}
 
-        {(loading || placingOrder) && (
-          <div className="flex items-center gap-2 text-sm text-slate-500">
-            <LoaderCircle size={16} className="animate-spin" />
-            {placingOrder
-              ? "Placing your order..."
-              : "Twiggy Genie is thinking..."}
-          </div>
-        )}
+          {activities.length > 0 && (
+            <section className="tool-trace" aria-label="Genie tool activity">
+              <div className="tool-trace__heading"><Wrench size={15} /> <span>Working with Twiggy</span></div>
+              <ol>
+                {activities.map((activity, index) => (
+                  <li key={`${activity.tool}-${index}`}>
+                    <span className={`tool-trace__status${activity.status === "completed" ? " is-complete" : ""}`}>
+                      {activity.status === "completed" ? <Check size={13} /> : <LoaderCircle size={13} className="spin" />}
+                    </span>
+                    <span>{formatToolName(activity.tool)}</span>
+                    <span className="tool-trace__state">{activity.status === "completed" ? "Done" : "In progress"}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {(loading || placingOrder) && (
+            <div className="assistant-thinking" role="status">
+              <span className="chat-avatar" aria-hidden="true"><Sparkles size={16} /></span>
+              <div className="thinking-card">
+                <span className="thinking-dots" aria-hidden="true"><i /><i /><i /></span>
+                <span>{placingOrder ? "Placing your confirmed order" : "Genie is checking your options"}</span>
+              </div>
+            </div>
+          )}
+
+          {requestError && (
+            <div className="chat-error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <div><p>{requestError}</p>
+                {failedMessage && (
+                  <button type="button" className="chat-retry" onClick={() => void handleSend(failedMessage, true)} disabled={loading}>
+                    <RotateCcw size={14} /> Try again
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {orderPreview && (
+            <OrderPreview
+              key={orderPreview.confirmationId}
+              preview={orderPreview}
+              onConfirm={handleConfirmOrder}
+              onCancel={() => {
+                if (!placingOrder) setOrderPreview(null);
+              }}
+            />
+          )}
+
+          <OrderLookup onTrack={setTrackingOrderId} />
+
+          {trackingOrderId && <OrderTracking orderId={trackingOrderId} />}
+          <div ref={bottomRef} />
+        </div>
       </div>
 
-      <ChatInput
-        onSend={handleSend}
-        disabled={loading || placingOrder}
-      />
-    </div>
+      <div className="chat-composer-area">
+        <ChatInput onSend={(content) => void handleSend(content)} disabled={loading || placingOrder} />
+        <p className="chat-safety-note"><CircleHelp size={13} aria-hidden="true" /> You’ll review the order before it’s placed.</p>
+      </div>
+    </section>
   );
 }
-
-export default ChatWindow;

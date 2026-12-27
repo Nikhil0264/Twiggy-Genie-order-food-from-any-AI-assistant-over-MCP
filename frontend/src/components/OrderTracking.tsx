@@ -1,54 +1,71 @@
-
 import { useCallback, useEffect, useState } from "react";
 import {
-  Package,
-  RefreshCw,
-  XCircle,
+  Check,
   CheckCircle2,
-  Clock,
+  Clock3,
+  LoaderCircle,
   MapPin,
-  Bike,
+  PackageCheck,
+  RefreshCw,
+  ShieldAlert,
+  X,
+  XCircle,
 } from "lucide-react";
 
-import {
-  trackOrder,
-  cancelOrder,
-} from "../services/orders";
+import { cancelOrder, trackOrder } from "../services/orders";
+import { formatCurrency, formatDateTime, getErrorMessage } from "../utils/format";
+
+type OrderStatus = "PLACED" | "ACCEPTED" | "PREPARING" | "OUT_FOR_DELIVERY" | "DELIVERED" | "CANCELLED";
 
 type OrderData = {
   id: string;
-  status: string;
+  status: OrderStatus | string;
   total: number;
   deliveryAddress: string | null;
   estimatedDeliveryMinutes: number | null;
-  items: {
-    name: string;
-    quantity: number;
-    price: number;
-  }[];
+  items: Array<{ name: string; quantity: number; price: number }>;
   placedAt: string;
   lastUpdated: string;
 };
 
-type Props = {
-  orderId: string;
+type Props = { orderId: string };
+
+const orderSteps: Array<{ status: OrderStatus; label: string; detail: string }> = [
+  { status: "PLACED", label: "Order placed", detail: "Your request is in." },
+  { status: "ACCEPTED", label: "Accepted", detail: "The restaurant accepted the order." },
+  { status: "PREPARING", label: "Preparing", detail: "Your food is being prepared." },
+  { status: "OUT_FOR_DELIVERY", label: "On the way", detail: "The order is out for delivery." },
+  { status: "DELIVERED", label: "Delivered", detail: "Order delivered." },
+];
+
+const statusLabels: Record<string, string> = {
+  PLACED: "Order placed",
+  ACCEPTED: "Accepted",
+  PREPARING: "Preparing",
+  OUT_FOR_DELIVERY: "Out for delivery",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
 };
 
-function formatStatus(status: string) {
-  return status
-    .replaceAll("_", " ")
-    .toLowerCase()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+function statusLabel(status: string) {
+  return statusLabels[status] ?? status.replaceAll("_", " ").toLowerCase();
 }
 
-function formatDate(value: string) {
-  const date = new Date(value);
+function isOrderData(value: unknown): value is OrderData {
+  if (typeof value !== "object" || value === null) return false;
+  const order = value as Partial<OrderData>;
+  return typeof order.id === "string" && typeof order.status === "string";
+}
 
-  if (Number.isNaN(date.getTime())) {
-    return "Unavailable";
-  }
-
-  return date.toLocaleString();
+function TrackingSkeleton() {
+  return (
+    <div className="tracking-skeleton" aria-label="Loading order status">
+      <div className="skeleton tracking-skeleton__title" />
+      <div className="skeleton tracking-skeleton__line" />
+      <div className="skeleton tracking-skeleton__progress" />
+      <div className="skeleton tracking-skeleton__line tracking-skeleton__line--short" />
+    </div>
+  );
 }
 
 function OrderTrackingView({ orderId }: Props) {
@@ -56,233 +73,190 @@ function OrderTrackingView({ orderId }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [cancelling, setCancelling] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
-  const fetchOrder = useCallback(async () => {
-    if (!orderId?.trim()) {
-      setError("A valid order ID is required.");
-      return;
+  const loadOrder = useCallback(async () => {
+    const response = await trackOrder(orderId);
+    if (!isOrderData(response?.order)) {
+      throw new Error("Order details were not returned by the server.");
     }
-
-    try {
-      setLoading(true);
-      setError("");
-
-      const response = await trackOrder(orderId);
-
-      if (!response?.order) {
-        throw new Error("Order details were not returned.");
-      }
-
-      setOrder(response.order as OrderData);
-    } catch (err) {
-      console.error("Order tracking error:", err);
-      setError("Unable to retrieve order details. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    return response.order;
   }, [orderId]);
 
   useEffect(() => {
-    void fetchOrder();
-  }, [fetchOrder]);
+    let active = true;
+    loadOrder()
+      .then((value) => {
+        if (active) setOrder(value);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(getErrorMessage(loadError, "We couldn’t retrieve this order."));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [loadOrder]);
+
+  const refreshOrder = async () => {
+    if (loading || cancelling) return;
+    setLoading(true);
+    setError("");
+    try {
+      setOrder(await loadOrder());
+    } catch (loadError) {
+      setError(getErrorMessage(loadError, "We couldn’t refresh this order."));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleCancel = async () => {
-    if (!order || cancelling || loading) return;
-
-    const confirmed = window.confirm(
-      "Are you sure you want to cancel this order?"
-    );
-
-    if (!confirmed) return;
-
+    if (!order || cancelling || !confirmCancel) return;
+    setCancelling(true);
+    setError("");
     try {
-      setCancelling(true);
-      setError("");
-
       await cancelOrder(orderId);
-      await fetchOrder();
-    } catch (err) {
-      console.error("Order cancellation error:", err);
-      setError("Unable to cancel this order. Please refresh and try again.");
+      setConfirmCancel(false);
+      setLoading(true);
+      setOrder(await loadOrder());
+    } catch (cancelError) {
+      setError(getErrorMessage(cancelError, "We couldn’t cancel this order."));
     } finally {
+      setLoading(false);
       setCancelling(false);
     }
   };
 
-  const canCancel =
-    order?.status === "PLACED" ||
-    order?.status === "ACCEPTED";
+  if (loading && !order) return <TrackingSkeleton />;
 
-  const isTerminal =
-    order?.status === "DELIVERED" ||
-    order?.status === "CANCELLED";
+  const canCancel = order?.status === "PLACED" || order?.status === "ACCEPTED";
+  const currentStep = order ? orderSteps.findIndex((step) => step.status === order.status) : -1;
 
   return (
-    <div className="max-w-md space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Package className="text-orange-500" size={20} />
-          <h3 className="font-bold text-slate-900">
-            Order Tracking
-          </h3>
+    <section className="tracking-card" aria-labelledby="tracking-title">
+      <div className="tracking-card__heading">
+        <div className="tracking-card__title-wrap">
+          <span className="tracking-card__icon"><PackageCheck size={19} /></span>
+          <div><p className="section-eyebrow">Order status</p><h2 id="tracking-title">Track your order</h2></div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => void fetchOrder()}
-          disabled={loading || cancelling}
-          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
-          title="Refresh order status"
-        >
-          <RefreshCw
-            size={17}
-            className={loading ? "animate-spin" : ""}
-          />
+        <button type="button" className="icon-button" onClick={() => void refreshOrder()} disabled={loading || cancelling} aria-label="Refresh order status" title="Refresh status">
+          <RefreshCw size={17} className={loading ? "spin" : ""} />
         </button>
       </div>
 
-      <p className="break-all text-xs text-slate-500">
-        Order ID: {orderId}
-      </p>
-
-      {loading && !order && (
-        <p className="text-sm text-slate-500">
-          Loading order details...
-        </p>
-      )}
+      <div className="tracking-card__meta">
+        <span>Order ID</span>
+        <code>{orderId}</code>
+      </div>
 
       {error && (
-        <p className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
-          {error}
-        </p>
+        <div className="notice notice--error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="button button--secondary" onClick={() => void refreshOrder()} disabled={loading}>Try again</button>
+        </div>
       )}
 
-      {!order && !loading && (
-        <button
-          type="button"
-          onClick={() => void fetchOrder()}
-          className="w-full rounded-xl bg-orange-500 px-4 py-2 text-sm font-semibold text-white hover:bg-orange-600"
-        >
-          Try again
-        </button>
-      )}
-
-      {order && (
+      {!order ? (
+        <div className="empty-state tracking-empty">
+          <span className="empty-state__icon"><XCircle size={22} /></span>
+          <h3>Order details unavailable</h3>
+          <p>Check the order ID and try loading it again.</p>
+          <button type="button" className="button button--secondary" onClick={() => void refreshOrder()} disabled={loading}>Reload order</button>
+        </div>
+      ) : (
         <>
-          <div className="rounded-xl bg-orange-50 p-4">
-            <div className="flex items-center gap-2 text-sm text-orange-700">
-              {order.status === "DELIVERED" ? (
-                <CheckCircle2 size={18} />
-              ) : (
-                <Clock size={18} />
-              )}
-
-              <span className="font-semibold">
-                {formatStatus(order.status)}
-              </span>
+          {order.status === "CANCELLED" ? (
+            <div className="tracking-cancelled" role="status">
+              <XCircle size={20} aria-hidden="true" />
+              <div><strong>Order cancelled</strong><p>This order is no longer being prepared.</p></div>
             </div>
+          ) : (
+            <div className={`tracking-current-status${order.status === "DELIVERED" ? " is-delivered" : ""}`}>
+              {order.status === "DELIVERED" ? <CheckCircle2 size={19} /> : <Clock3 size={19} />}
+              <div><span>Current status</span><strong>{statusLabel(order.status)}</strong></div>
+            </div>
+          )}
 
-            {isTerminal && (
-              <p className="mt-2 text-sm text-slate-600">
-                {order.status === "DELIVERED"
-                  ? "Your order has been delivered. Enjoy your meal!"
-                  : "This order has been cancelled."}
-              </p>
-            )}
+          {currentStep >= 0 && (
+            <ol className="order-timeline" aria-label="Order progress">
+              {orderSteps.map((step, index) => {
+                const complete = index < currentStep || order.status === "DELIVERED";
+                const current = index === currentStep && order.status !== "DELIVERED";
+                return (
+                  <li className={`order-timeline__step${complete ? " is-complete" : ""}${current ? " is-current" : ""}`} key={step.status}>
+                    <span className="order-timeline__marker" aria-hidden="true">
+                      {complete ? <Check size={13} /> : index + 1}
+                    </span>
+                    <span className="order-timeline__copy">
+                      <strong>{step.label}</strong>
+                      <small>{step.detail}</small>
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+
+          {order.status !== "CANCELLED" && order.status !== "DELIVERED" && order.estimatedDeliveryMinutes != null && Number.isFinite(order.estimatedDeliveryMinutes) && (
+            <div className="tracking-estimate">
+              <Clock3 size={17} aria-hidden="true" />
+              <span>Estimate at checkout: <strong>{order.estimatedDeliveryMinutes} min</strong></span>
+            </div>
+          )}
+
+          <div className="tracking-detail-block">
+            <h3><MapPin size={16} /> Delivery address</h3>
+            <p>{order.deliveryAddress || "Address unavailable"}</p>
           </div>
 
-          <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
-            <div className="flex items-center gap-2 text-sm font-semibold text-orange-800">
-              <Bike size={19} />
-              Estimated Delivery Time
-            </div>
-
-            {order.status === "DELIVERED" ? (
-              <p className="mt-2 text-sm text-slate-700">
-                Your order has been delivered!
-              </p>
-            ) : order.status === "CANCELLED" ? (
-              <p className="mt-2 text-sm text-slate-700">
-                This order was cancelled.
-              </p>
-            ) : order.estimatedDeliveryMinutes != null &&
-              Number.isFinite(order.estimatedDeliveryMinutes) ? (
-              <p className="mt-2 text-2xl font-bold text-orange-700">
-                {order.estimatedDeliveryMinutes} minutes
-              </p>
-            ) : (
-              <p className="mt-2 text-sm text-slate-600">
-                ETA unavailable. Delivery coordinates may be missing.
-              </p>
-            )}
-
-            <p className="mt-1 text-xs text-slate-500">
-              Approximate estimate; actual delivery time may vary.
-            </p>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 p-3">
-            <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <MapPin size={17} className="text-orange-500" />
-              Delivery Address
-            </div>
-
-            <p className="text-sm text-slate-600">
-              {order.deliveryAddress || "No delivery address available."}
-            </p>
-          </div>
-
-          <div className="space-y-3">
-            <h4 className="text-sm font-semibold text-slate-800">
-              Order Items
-            </h4>
-
+          <div className="tracking-detail-block">
+            <h3>Items in this order</h3>
             {order.items?.length ? (
-              order.items.map((item, index) => (
-                <div
-                  key={`${item.name}-${index}`}
-                  className="flex justify-between gap-3 text-sm"
-                >
-                  <span className="text-slate-700">
-                    {item.name} × {item.quantity}
-                  </span>
-
-                  <span className="font-medium">
-                    ₹{(item.price * item.quantity).toFixed(2)}
-                  </span>
-                </div>
-              ))
-            ) : (
-              <p className="text-sm text-slate-500">
-                No order items available.
-              </p>
-            )}
+              <ul className="tracking-items">
+                {order.items.map((item, index) => (
+                  <li key={`${item.name}-${index}`}>
+                    <span><strong>{item.name}</strong><small>Qty {item.quantity} · {formatCurrency(item.price)} each</small></span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p>No item details were returned for this order.</p>}
           </div>
 
-          <div className="flex justify-between border-t border-slate-200 pt-3 font-bold">
-            <span>Total</span>
-            <span>₹{Number(order.total).toFixed(2)}</span>
-          </div>
+          <div className="tracking-total"><span>Order total</span><strong>{formatCurrency(order.total)}</strong></div>
 
-          <div className="space-y-1 text-xs text-slate-500">
-            <p>Placed: {formatDate(order.placedAt)}</p>
-            <p>Last updated: {formatDate(order.lastUpdated)}</p>
-          </div>
+          <dl className="tracking-timestamps">
+            <div><dt>Placed</dt><dd>{formatDateTime(order.placedAt)}</dd></div>
+            <div><dt>Last updated</dt><dd>{formatDateTime(order.lastUpdated)}</dd></div>
+          </dl>
+          <p className="tracking-refresh-note">Refresh to check for the latest status.</p>
 
           {canCancel && (
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={cancelling || loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
-            >
-              <XCircle size={17} />
-              {cancelling ? "Cancelling..." : "Cancel order"}
+            <button type="button" className="button button--danger tracking-cancel-button" onClick={() => setConfirmCancel(true)} disabled={loading || cancelling}>
+              <X size={16} /> Cancel order
             </button>
           )}
         </>
       )}
-    </div>
+
+      {confirmCancel && (
+        <div className="confirm-overlay" role="presentation">
+          <section className="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cancel-dialog-title" aria-describedby="cancel-dialog-description">
+            <span className="confirm-dialog__icon"><ShieldAlert size={21} /></span>
+            <h3 id="cancel-dialog-title">Cancel this order?</h3>
+            <p id="cancel-dialog-description">This will send a cancellation request to Twiggy.</p>
+            <div className="confirm-dialog__actions">
+              <button type="button" className="button button--secondary" onClick={() => setConfirmCancel(false)} disabled={cancelling}>Keep order</button>
+              <button type="button" className="button button--danger" onClick={() => void handleCancel()} disabled={cancelling}>
+                {cancelling ? <LoaderCircle size={16} className="spin" /> : <X size={16} />}
+                {cancelling ? "Cancelling…" : "Confirm cancellation"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+    </section>
   );
 }
 

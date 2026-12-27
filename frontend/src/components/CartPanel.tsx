@@ -1,192 +1,206 @@
-
 import { useState } from "react";
 import {
+  Minus,
+  Plus,
+  RefreshCw,
   ShoppingBag,
   Trash2,
-  RefreshCw,
-  LoaderCircle,
+  X,
 } from "lucide-react";
 
 import { useCart } from "../context/useCart";
+import { formatCurrency, getErrorMessage } from "../utils/format";
 
-function CartPanel() {
-  const { items, loading, refreshCart, removeItem } = useCart();
+type Props = {
+  mobileOpen: boolean;
+  onClose: () => void;
+  onBrowse: () => void;
+  onReview: () => void;
+};
 
-  const [removingItems, setRemovingItems] = useState<string[]>([]);
+export default function CartPanel({ mobileOpen, onClose, onBrowse, onReview }: Props) {
+  const { items, total, loading, refreshCart, removeItem, updateQuantity } = useCart();
+  const [busyItem, setBusyItem] = useState<string | null>(null);
   const [error, setError] = useState("");
 
-  const subtotal = items.reduce((total, item) => {
-    const price = Number(item.dish.price);
-    const quantity = Number(item.quantity);
-
-    if (
-      !Number.isFinite(price) ||
-      !Number.isFinite(quantity) ||
-      price < 0 ||
-      quantity <= 0
-    ) {
-      return total;
-    }
-
-    return total + price * quantity;
-  }, 0);
-
   const handleRefresh = async () => {
+    setError("");
     try {
-      setError("");
       await refreshCart();
-    } catch (err) {
-      console.error("Cart refresh failed:", err);
-      setError("Unable to refresh your cart.");
+    } catch (refreshError) {
+      setError(getErrorMessage(refreshError, "We couldn’t refresh your cart."));
     }
   };
 
   const handleRemove = async (itemId: string) => {
-    if (removingItems.includes(itemId)) return;
-
+    if (busyItem) return;
+    setError("");
+    setBusyItem(itemId);
     try {
-      setError("");
-      setRemovingItems((previous) => [...previous, itemId]);
-
       await removeItem(itemId);
-    } catch (err) {
-      console.error("Cart item removal failed:", err);
-      setError("Unable to remove this item. Please try again.");
+    } catch (removeError) {
+      setError(getErrorMessage(removeError, "We couldn’t remove this item. Try again."));
     } finally {
-      setRemovingItems((previous) =>
-        previous.filter((id) => id !== itemId)
-      );
+      setBusyItem(null);
     }
   };
 
-  return (
-    <aside className="hidden w-80 shrink-0 flex-col border-l border-slate-200 bg-white lg:flex">
-      <div className="flex items-center justify-between border-b border-slate-200 p-5">
-        <div>
-          <h2 className="text-lg font-bold text-slate-800">
-            Your Cart
-          </h2>
+  const handleQuantity = async (itemId: string, quantity: number) => {
+    if (busyItem) return;
+    setError("");
+    setBusyItem(itemId);
+    try {
+      await updateQuantity(itemId, quantity);
+    } catch (quantityError) {
+      setError(getErrorMessage(quantityError, "We couldn’t update this quantity."));
+    } finally {
+      setBusyItem(null);
+    }
+  };
 
-          <p className="text-sm text-slate-500">
-            {items.length} different items
+  const cartContents = (
+    <>
+      <div className="cart-heading">
+        <div>
+          <p className="section-eyebrow">Your selection</p>
+          <h2>Your cart</h2>
+          <p className="cart-heading__count">
+            {items.length} {items.length === 1 ? "dish" : "dishes"}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => void handleRefresh()}
-          disabled={loading}
-          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 disabled:opacity-50"
-          title="Refresh cart"
-        >
-          <RefreshCw
-            size={18}
-            className={loading ? "animate-spin" : ""}
-          />
-        </button>
+        <div className="cart-heading__actions">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => void handleRefresh()}
+            disabled={loading}
+            aria-label="Refresh cart"
+            title="Refresh cart"
+          >
+            <RefreshCw size={17} className={loading ? "spin" : ""} />
+          </button>
+          <button
+            type="button"
+            className="icon-button cart-close"
+            onClick={onClose}
+            aria-label="Close cart"
+          >
+            <X size={19} />
+          </button>
+        </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4">
-        {error && (
-          <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-600">
-            {error}
-          </p>
-        )}
+      {error && (
+        <div className="notice notice--error cart-notice" role="alert">
+          <span>{error}</span>
+        </div>
+      )}
 
+      <div className="cart-items">
         {loading && items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-slate-500">
-            Loading cart...
-          </p>
+          <div className="cart-loading" aria-label="Loading cart">
+            <div className="skeleton cart-skeleton-line" />
+            <div className="skeleton cart-skeleton-line cart-skeleton-line--short" />
+            <div className="skeleton cart-skeleton-line" />
+          </div>
         ) : items.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center">
-            <ShoppingBag
-              size={42}
-              className="mb-3 text-slate-300"
-            />
-
-            <h3 className="font-semibold text-slate-700">
-              Your cart is empty
-            </h3>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Ask Genie to find something delicious!
-            </p>
+          <div className="empty-state cart-empty">
+            <span className="empty-state__icon"><ShoppingBag size={23} /></span>
+            <h3>Your cart is empty</h3>
+            <p>When you find something you like, Genie will keep it here for you.</p>
+            <button type="button" className="button button--secondary" onClick={onBrowse}>
+              Browse restaurants
+            </button>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="cart-item-list">
             {items.map((item) => {
+              const busy = busyItem === item.id;
               const price = Number(item.dish.price);
-              const isRemoving = removingItems.includes(item.id);
 
               return (
-                <div
-                  key={item.id}
-                  className="rounded-xl border border-slate-200 p-3"
-                >
-                  <div className="flex justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="font-semibold text-slate-800">
-                        {item.dish.name}
-                      </h3>
-
-                      <p className="mt-1 text-xs text-slate-500">
-                        {item.dish.restaurant?.name ?? "Restaurant"}
-                      </p>
+                <article className="cart-item" key={item.id}>
+                  <div className="cart-item__top">
+                    <div className="cart-item__identity">
+                      <span className={`food-mark${item.dish.isVeg ? " food-mark--veg" : " food-mark--other"}`} aria-label={item.dish.isVeg ? "Vegetarian" : "Non-vegetarian"} />
+                      <div className="cart-item__copy">
+                        <h3>{item.dish.name}</h3>
+                        {item.dish.restaurant?.name && <p>{item.dish.restaurant.name}</p>}
+                      </div>
                     </div>
-
                     <button
                       type="button"
+                      className="cart-remove"
                       onClick={() => void handleRemove(item.id)}
-                      disabled={isRemoving}
-                      className="h-fit rounded-lg p-2 text-red-500 hover:bg-red-50 disabled:opacity-50"
-                      title="Remove item"
+                      disabled={Boolean(busyItem)}
+                      aria-label={`Remove ${item.dish.name} from cart`}
                     >
-                      {isRemoving ? (
-                        <LoaderCircle
-                          size={16}
-                          className="animate-spin"
-                        />
-                      ) : (
-                        <Trash2 size={16} />
-                      )}
+                      <Trash2 size={16} />
                     </button>
                   </div>
 
-                  <div className="mt-3 flex justify-between text-sm">
-                    <span className="text-slate-500">
-                      ₹{price.toFixed(2)} × {item.quantity}
-                    </span>
-
-                    <span className="font-semibold text-slate-800">
-                      ₹
-                      {(price * item.quantity).toFixed(2)}
-                    </span>
+                  <div className="cart-item__bottom">
+                    <span className="cart-item__price">{formatCurrency(price)} <span>each</span></span>
+                    <div className="quantity-control" aria-label={`Quantity: ${item.quantity}`}>
+                      <button
+                        type="button"
+                        onClick={() => void handleQuantity(item.id, item.quantity - 1)}
+                        disabled={Boolean(busyItem) || item.quantity <= 1}
+                        aria-label={`Decrease ${item.dish.name} quantity`}
+                      >
+                        <Minus size={14} />
+                      </button>
+                      <span aria-live="polite">{busy ? "…" : item.quantity}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleQuantity(item.id, item.quantity + 1)}
+                        disabled={Boolean(busyItem) || item.quantity >= 99}
+                        aria-label={`Increase ${item.dish.name} quantity`}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
         )}
       </div>
 
-      <div className="border-t border-slate-200 p-5">
-        <div className="mb-3 flex justify-between">
-          <span className="font-semibold text-slate-700">
-            Subtotal
-          </span>
-
-          <span className="font-bold text-slate-900">
-            ₹{subtotal.toFixed(2)}
-          </span>
+      {items.length > 0 && (
+        <div className="cart-summary">
+          <div className="cart-summary__total">
+            <span>Items subtotal</span>
+            <strong>{total === null ? "Unavailable" : formatCurrency(total)}</strong>
+          </div>
+          <p>Final charges are shown in the order preview.</p>
+          <button type="button" className="button button--primary cart-review-button" onClick={onReview}>
+            Review order with Genie
+          </button>
         </div>
+      )}
+    </>
+  );
 
-        <p className="text-xs text-slate-500">
-          Delivery fees and other charges are calculated during
-          order preview.
-        </p>
-      </div>
-    </aside>
+  return (
+    <div className={`cart-shell${mobileOpen ? " is-open" : ""}`}>
+      {mobileOpen && (
+        <button
+          className="cart-backdrop"
+          type="button"
+          onClick={onClose}
+          aria-label="Close cart"
+        />
+      )}
+      <aside
+        className="cart-panel"
+        aria-label="Your cart"
+        role={mobileOpen ? "dialog" : "complementary"}
+        aria-modal={mobileOpen || undefined}
+      >
+        {cartContents}
+      </aside>
+    </div>
   );
 }
-
-export default CartPanel;
